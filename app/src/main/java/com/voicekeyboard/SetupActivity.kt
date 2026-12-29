@@ -108,6 +108,22 @@ class SetupActivity : Activity() {
             if (!hasMic()) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
         }
 
+        // ---- Keyboard settings ----
+        column.addView(sectionTitle(getString(R.string.settings_title), topMargin = 20))
+        val settingsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBackground()
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        settingsCard.addView(text(getString(R.string.settings_subtitle), 12.5f, HINT))
+        settingsCard.addView(
+            actionButton(getString(R.string.setup_settings_button), primary = true) {
+                startActivity(Intent(this@SetupActivity, SettingsActivity::class.java))
+            },
+            widthParams(46, top = 12)
+        )
+        column.addView(settingsCard)
+
         // ---- In-app update ----
         column.addView(sectionTitle(getString(R.string.update_title), topMargin = 20))
         val updateCard = LinearLayout(this).apply {

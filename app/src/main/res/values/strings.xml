@@ -38,8 +38,9 @@
     <string name="setup_step_mic_todo">برای گفتار به میکروفون نیاز است</string>
     <string name="setup_step_mic_action">اجازه دادن</string>
     <string name="setup_usage_title">روش استفاده</string>
-    <string name="setup_usage">در هر برنامه‌ای که کادر متن دارد، کیبورد را باز کنید، دکمه آبی «گفتن» را بزنید و صحبت کنید. متن هم‌زمان بالای کیبورد نوشته می‌شود و با «توقف» در کادر متن قرار می‌گیرد. دکمه «فا/EN» چیدمان کلیدها را عوض می‌کند و «?123» اعداد و نمادها را نشان می‌دهد.</string>
+    <string name="setup_usage">در هر برنامه‌ای که کادر متن دارد، کیبورد را باز کنید، دکمه آبی «گفتن» را بزنید و صحبت کنید. متن هم‌زمان بالای کیبورد نوشته می‌شود و با «توقف» در کادر متن قرار می‌گیرد. دکمه «فا/EN» چیدمان کلیدها را عوض می‌کند و «?123» اعداد و نمادها را نشان می‌دهد. دکمه چرخ‌دنده بالای کیبورد صفحه تنظیمات را باز می‌کند تا طرح، رنگ و اندازه کلیدها را عوض کنید.</string>
     <string name="setup_model_note">مدل گفتار: فارسی (fa) همراه با کلمات انگلیسی داخل فارسی. مدل‌ها و موتور tinyasr با مجوز Apache 2.0 هستند و داخل برنامه هستند و بارگذاری آن‌ها چند ثانیه طول می‌کشد.</string>
+    <string name="setup_settings_button">باز کردن تنظیمات کیبورد</string>
 
     <!-- In-app update -->
     <string name="update_title">به‌روزرسانی برنامه</string>
@@ -57,4 +58,57 @@
     <string name="update_need_permission">برای نصب، اجازه «نصب برنامه‌های ناشناس» را به کیبورد صوتی بدهید و برگردید، سپس دوباره «نصب به‌روزرسانی» را بزنید.</string>
     <string name="update_install">نصب به‌روزرسانی</string>
     <string name="update_install_failed">باز کردن صفحه نصب ممکن نشد.</string>
+
+    <!-- Theme names -->
+    <string name="theme_midnight">نیمه‌شب</string>
+    <string name="theme_ocean">اقیانوس</string>
+    <string name="theme_neon">نئون</string>
+    <string name="theme_sunset">غروب</string>
+    <string name="theme_forest">جنگل</string>
+    <string name="theme_sakura">شکوفه</string>
+    <string name="theme_mono">مشکی</string>
+    <string name="theme_light">روشن</string>
+
+    <!-- Settings screen -->
+    <string name="settings_title">تنظیمات کیبورد</string>
+    <string name="settings_subtitle">طرح، رنگ، اندازه و لمس کیبورد را شخصی‌سازی کنید</string>
+    <string name="settings_preview">پیش‌نمایش زنده</string>
+    <string name="settings_preview_text">متن نمونه اینجا نوشته می‌شود…</string>
+    <string name="settings_preview_space">فاصله</string>
+    <string name="settings_section_theme">طرح کیبورد (تم)</string>
+    <string name="settings_theme_selected">✓ انتخاب شده</string>
+    <string name="settings_section_effect">افکت رنگ</string>
+    <string name="settings_effect_none">بدون افکت</string>
+    <string name="settings_effect_none_desc">رنگ‌های ساده و تخت</string>
+    <string name="settings_effect_gradient">گرادیان</string>
+    <string name="settings_effect_gradient_desc">پس‌زمینه و کلیدها دو رنگ دارند</string>
+    <string name="settings_effect_glow">درخشش</string>
+    <string name="settings_effect_glow_desc">دور کلیدها و نوار متن خط نورانی است</string>
+    <string name="settings_effect_pulse">تپش نور</string>
+    <string name="settings_effect_pulse_desc">هنگام شنیدن، نور نقطه و دکمه چشمک می‌زند</string>
+    <string name="settings_section_size">اندازه و شکل کلیدها</string>
+    <string name="settings_radius_title">گوشه کلیدها</string>
+    <string name="settings_radius_soft">نرم</string>
+    <string name="settings_radius_round">گرد</string>
+    <string name="settings_radius_square">مربعی</string>
+    <string name="settings_height_title">ارتفاع کلیدها</string>
+    <string name="settings_height_compact">کوتاه</string>
+    <string name="settings_height_normal">معمولی</string>
+    <string name="settings_height_tall">بلند</string>
+    <string name="settings_font_title">اندازه نوشته کلیدها</string>
+    <string name="settings_font_small">کوچک</string>
+    <string name="settings_font_normal">معمولی</string>
+    <string name="settings_font_large">بزرگ</string>
+    <string name="settings_section_feedback">لمس و صدا</string>
+    <string name="settings_vibration_title">لرزش هنگام تایپ</string>
+    <string name="settings_vibration_desc">با هر کلید، گوشی کمی بلرزد</string>
+    <string name="settings_sound_title">صدای کلیک کلید</string>
+    <string name="settings_sound_desc">با هر کلید، صدای کوتاه پخش شود</string>
+    <string name="settings_section_layout">ردیف اعداد</string>
+    <string name="settings_number_row_title">نمایش ردیف اعداد</string>
+    <string name="settings_number_row_desc">ردیف ۱ تا ۰ بالای حروف نمایش داده شود</string>
+    <string name="settings_reset">بازگردانی به پیش‌فرض</string>
+    <string name="settings_reset_done">تنظیمات به حالت پیش‌فرض برگشت.</string>
+    <string name="settings_note">تغییرات فوراً ذخیره می‌شوند و در باز شدن بعدی کیبورد اعمال می‌شوند.</string>
+    <string name="settings_setup_button">راه‌اندازی، اجازه‌ها و به‌روزرسانی برنامه</string>
 </resources>

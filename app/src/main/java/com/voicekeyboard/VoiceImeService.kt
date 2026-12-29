@@ -2,6 +2,7 @@ package com.voicekeyboard
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -9,15 +10,18 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.animation.LinearInterpolator
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -36,26 +40,30 @@ import java.util.zip.GZIPInputStream
  * Offline voice keyboard. The tinyasr speech engine runs as WebAssembly inside a hidden WebView that
  * is served from the app's own assets (no network). The blue mic key starts/stops 16 kHz recording
  * and the live transcript is shown in the strip above the keys; stopping it inserts the final text.
+ * The look (theme, colour effect, key shape/size) comes from KbSettings and reloads on each input.
  */
 class VoiceImeService : InputMethodService() {
 
     private val main = Handler(Looper.getMainLooper())
 
-    // Dark palette in the style of SwiftKey's default dark theme.
-    private val bgColor = 0xFF14161B.toInt()
-    private val panelColor = 0xFF20232B.toInt()
-    private val keyColor = 0xFF2C303A.toInt()
-    private val keyPressed = 0xFF464C5A.toInt()
-    private val specialColor = 0xFF1F2229.toInt()
-    private val specialPressed = 0xFF353A46.toInt()
-    private val accent = 0xFF3D8BFD.toInt()
-    private val accentPressed = 0xFF2E70D8.toInt()
+    private var settings = KbSettings()
+    private val theme: KeyboardTheme get() = settings.theme
+    private val bgColor get() = theme.bg
+    private val panelColor get() = theme.panel
+    private val keyColor get() = theme.key
+    private val keyPressed get() = theme.keyPressed
+    private val specialColor get() = theme.special
+    private val specialPressed get() = theme.specialPressed
+    private val accent get() = theme.accent
+    private val accentPressed get() = theme.accentPressed
+    private val textColor get() = theme.text
+    private val hintColor get() = theme.hint
     private val recColor = 0xFFEF4444.toInt()
     private val recPressed = 0xFFC73737.toInt()
-    private val textColor = 0xFFF3F4F6.toInt()
-    private val hintColor = 0xFF8B90A0.toInt()
 
     private var rootView: View? = null
+    private var card: LinearLayout? = null
+    private var gear: ImageView? = null
     private var keysContainer: LinearLayout? = null
     private var preview: TextView? = null
     private var previewDot: View? = null
@@ -63,6 +71,7 @@ class VoiceImeService : InputMethodService() {
     private var micIcon: ImageView? = null
     private var micText: TextView? = null
     private var engineView: WebView? = null
+    private var pulseAnim: ValueAnimator? = null
 
     private var engineReady = false
     private var engineError: String? = null
@@ -75,6 +84,11 @@ class VoiceImeService : InputMethodService() {
     private var shift = false
     private var symbols = false
 
+    override fun onCreate() {
+        super.onCreate()
+        settings = KbSettings.load(this)
+    }
+
     // ---------------------------------------------------------------- input view
 
     override fun onCreateInputView(): View {
@@ -82,15 +96,13 @@ class VoiceImeService : InputMethodService() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(bgColor)
             setPadding(dp(4), dp(6), dp(4), dp(6))
         }
 
-        // Transcript strip: status dot, live text, and a gear that opens the app screen.
-        val card = LinearLayout(this).apply {
+        // Transcript strip: status dot, live text, and a gear that opens the settings screen.
+        val strip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(panelColor, 14f)
             setPadding(dp(12), dp(8), dp(6), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
@@ -113,20 +125,22 @@ class VoiceImeService : InputMethodService() {
                 rightMargin = dp(6)
             }
         }
-        val gear = ImageView(this).apply {
+        val gearButton = ImageView(this).apply {
             setImageResource(R.drawable.ic_settings)
             setColorFilter(hintColor)
             scaleType = ImageView.ScaleType.CENTER
             isClickable = true
             isFocusable = true
-            background = stateBg(0x00000000, 0xFF2A2F3A.toInt(), 50f)
-            setOnClickListener { openSetup(requestMic = false) }
+            background = stateBg(0x00000000, blend(panelColor, theme.text, 0.12f), 50f)
+            setOnClickListener { openSettings() }
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
         }
-        card.addView(previewDot)
-        card.addView(preview)
-        card.addView(gear)
-        root.addView(card)
+        strip.addView(previewDot)
+        strip.addView(preview)
+        strip.addView(gearButton)
+        root.addView(strip)
+        card = strip
+        gear = gearButton
 
         keysContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -145,7 +159,37 @@ class VoiceImeService : InputMethodService() {
         root.addView(web, LinearLayout.LayoutParams(dp(1), dp(1)))
 
         rootView = root
+        applyTheme()
         return root
+    }
+
+    /** Applies colours, background effect and panel style to the existing input view. */
+    private fun applyTheme() {
+        val r = rootView ?: return
+        r.background = if (settings.effect == EFFECT_GRADIENT)
+            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(theme.bg, theme.bg2))
+        else GradientDrawable().apply { setColor(theme.bg) }
+
+        card?.background = panelShape()
+        gear?.setColorFilter(theme.hint)
+        gear?.background = stateBg(0x00000000, blend(panelColor, theme.text, 0.12f), 50f)
+        if (!recordActive && !sessionActive) {
+            showPreview(getString(R.string.hint_idle), theme.hint)
+        }
+        updatePulse()
+    }
+
+    private fun panelShape(): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = dp(14).toFloat()
+        if (settings.effect == EFFECT_GRADIENT) {
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(theme.panel, blend(theme.panel, theme.accent, 0.16f))
+        } else {
+            setColor(theme.panel)
+        }
+        if (settings.effect == EFFECT_GLOW) {
+            setStroke(dp(1), blend(theme.panel, theme.accent, 0.7f))
+        }
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -153,6 +197,13 @@ class VoiceImeService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (recordActive || sessionActive) stopRecording(commit = true)
+        // Pick up theme/size changes made in the settings screen while the keyboard was closed.
+        val fresh = KbSettings.load(this)
+        if (fresh != settings) {
+            settings = fresh
+            applyTheme()
+            buildKeys()
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -166,6 +217,8 @@ class VoiceImeService : InputMethodService() {
     }
 
     override fun onDestroy() {
+        pulseAnim?.cancel()
+        pulseAnim = null
         recorder?.stop()
         recorder = null
         engineView?.let { web ->
@@ -183,9 +236,15 @@ class VoiceImeService : InputMethodService() {
 
     private enum class Kind { CHAR, SPACE, BACKSPACE, ENTER, SHIFT, LANG, MIC, SYMBOLS }
 
-    private data class KeySpec(val label: String, val weight: Float, val kind: Kind)
+    private data class KeySpec(
+        val label: String,
+        val weight: Float,
+        val kind: Kind,
+        val fontSp: Float = 21f,
+    )
 
-    private fun char(label: String, weight: Float = 1f) = KeySpec(label, weight, Kind.CHAR)
+    private fun char(label: String, weight: Float = 1f, fontSp: Float = 21f) =
+        KeySpec(label, weight, Kind.CHAR, fontSp)
 
     private fun buildKeys() {
         val container = keysContainer ?: return
@@ -193,10 +252,11 @@ class VoiceImeService : InputMethodService() {
         micKeyView = null
         micIcon = null
         micText = null
+        val fs = settings.fontScale
 
         when {
             symbols -> {
-                addRow(container, "۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰".split(" ").map { char(it) })
+                addRow(container, "۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰".split(" ").map { char(it, fontSp = 19f) })
                 addRow(container, "+ - × ÷ = % @ # $ &".split(" ").map { char(it) })
                 addRow(
                     container,
@@ -205,6 +265,9 @@ class VoiceImeService : InputMethodService() {
                 )
             }
             letterLang == "fa" -> {
+                if (settings.numberRow) {
+                    addRow(container, "۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰".split(" ").map { char(it, fontSp = 18f) })
+                }
                 addRow(container, "ض ص ث ق ف غ ع ه خ ح ج چ".split(" ").map { char(it) })
                 addRow(container, "ش س ی ب ل ا ت ن م ک گ".split(" ").map { char(it) })
                 addRow(
@@ -214,6 +277,9 @@ class VoiceImeService : InputMethodService() {
                 )
             }
             else -> {
+                if (settings.numberRow) {
+                    addRow(container, "1 2 3 4 5 6 7 8 9 0".split(" ").map { char(it, fontSp = 18f) })
+                }
                 addRow(container, "qwertyuiop".map { char(letter(it)) })
                 addRow(container, "asdfghjkl".map { char(letter(it)) })
                 addRow(
@@ -228,14 +294,14 @@ class VoiceImeService : InputMethodService() {
         addRow(
             container,
             listOf(
-                KeySpec(if (symbols) "ABC" else "?123", 1.2f, Kind.SYMBOLS),
+                KeySpec(if (symbols) "ABC" else "?123", 1.2f, Kind.SYMBOLS, 13f * fs),
                 KeySpec(
                     getString(if (letterLang == "fa") R.string.key_lang_fa else R.string.key_lang_en),
-                    1.0f, Kind.LANG
+                    1.0f, Kind.LANG, 13f * fs
                 ),
                 KeySpec(
                     getString(if (letterLang == "fa") R.string.key_space_fa else R.string.key_space_en),
-                    3.4f, Kind.SPACE
+                    3.4f, Kind.SPACE, 13f * fs
                 ),
                 KeySpec("", 1.5f, Kind.MIC),
                 KeySpec("", 1.2f, Kind.ENTER)
@@ -250,24 +316,25 @@ class VoiceImeService : InputMethodService() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(KEY_HEIGHT)
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(settings.keyHeightDp)
             ).apply { bottomMargin = dp(7) }
         }
+        val fs = settings.fontScale
         for (spec in specs) {
             val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, spec.weight).apply {
                 leftMargin = dp(3)
                 rightMargin = dp(3)
             }
             val view: View = when (spec.kind) {
-                Kind.CHAR -> keyLabel(spec.label, 21f, textColor).apply {
+                Kind.CHAR -> keyLabel(spec.label, spec.fontSp * fs, textColor).apply {
                     background = keyBackground(spec.kind)
                     setOnClickListener { onKey(spec) }
                 }
-                Kind.SPACE -> keyLabel(spec.label, 13f, hintColor).apply {
+                Kind.SPACE -> keyLabel(spec.label, spec.fontSp, hintColor).apply {
                     background = keyBackground(spec.kind)
                     setOnClickListener { onKey(spec) }
                 }
-                Kind.LANG, Kind.SYMBOLS -> keyLabel(spec.label, 13f, textColor).apply {
+                Kind.LANG, Kind.SYMBOLS -> keyLabel(spec.label, spec.fontSp, textColor).apply {
                     background = keyBackground(spec.kind)
                     setOnClickListener { onKey(spec) }
                 }
@@ -323,7 +390,7 @@ class VoiceImeService : InputMethodService() {
         val label = TextView(this).apply {
             text = getString(R.string.key_dictate)
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * settings.fontScale)
             includeFontPadding = false
             gravity = Gravity.CENTER
         }
@@ -351,17 +418,43 @@ class VoiceImeService : InputMethodService() {
             Kind.ENTER, Kind.BACKSPACE, Kind.SHIFT, Kind.SYMBOLS, Kind.LANG -> specialPressed
             else -> keyPressed
         }
-        return stateBg(normal, pressed, 11f)
+        val radius = settings.radiusDp.toFloat()
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), keyShape(pressed, radius, kind, true))
+            addState(intArrayOf(), keyShape(normal, radius, kind, false))
+        }
     }
+
+    private fun keyShape(color: Int, radiusDp: Float, kind: Kind, pressed: Boolean): GradientDrawable =
+        GradientDrawable().apply {
+            cornerRadius = dp(radiusDp.toInt()).toFloat()
+            if (settings.effect == EFFECT_GRADIENT) {
+                val top = when (kind) {
+                    Kind.MIC -> blend(color, Color.WHITE, if (pressed) 0.10f else 0.26f)
+                    Kind.CHAR -> blend(color, Color.WHITE, 0.08f)
+                    else -> blend(color, theme.accent, 0.16f)
+                }
+                val bottom = if (kind == Kind.CHAR) blend(color, theme.bg2, 0.10f) else color
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                colors = intArrayOf(top, bottom)
+            } else {
+                setColor(color)
+            }
+            if (settings.effect == EFFECT_GLOW && kind != Kind.MIC) {
+                setStroke(dp(1), blend(color, theme.accent, 0.65f))
+            }
+        }
 
     private fun paintMicKey() {
         val box = micKeyView ?: return
         micIcon?.setImageResource(if (recordActive) R.drawable.ic_stop else R.drawable.ic_mic)
         micText?.text = getString(if (recordActive) R.string.key_stop else R.string.key_dictate)
         box.background = keyBackground(Kind.MIC)
+        updatePulse()
     }
 
     private fun onKey(spec: KeySpec) {
+        keyFeedback()
         when (spec.kind) {
             Kind.CHAR -> {
                 commit(spec.label)
@@ -388,6 +481,23 @@ class VoiceImeService : InputMethodService() {
                 buildKeys()
             }
             Kind.MIC -> toggleRecording()
+        }
+    }
+
+    /** Haptic tick and optional click sound, controlled by the settings screen. */
+    private fun keyFeedback() {
+        if (settings.vibration) {
+            try {
+                rootView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            } catch (_: Exception) {
+            }
+        }
+        if (settings.sound) {
+            try {
+                val am = getSystemService(AUDIO_SERVICE) as AudioManager
+                am.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, 0.7f)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -488,6 +598,7 @@ class VoiceImeService : InputMethodService() {
         } else {
             sessionActive = false
             web?.evaluateJavascript("TinyASR.cancel()", null)
+            updatePulse()
             showPreview(getString(R.string.hint_idle), hintColor)
         }
     }
@@ -514,6 +625,7 @@ class VoiceImeService : InputMethodService() {
             engineView?.evaluateJavascript("TinyASR.cancel()", null)
         }
         paintMicKey()
+        updatePulse()
         showPreview(getString(R.string.engine_failed, message), recColor)
     }
 
@@ -532,6 +644,7 @@ class VoiceImeService : InputMethodService() {
         recordActive = false
         sessionActive = false
         paintMicKey()
+        updatePulse()
         val clean = text.trim()
         if (wasActive && clean.isNotEmpty() && currentInputConnection != null) {
             currentInputConnection?.commitText("$clean ", 1)
@@ -544,12 +657,52 @@ class VoiceImeService : InputMethodService() {
             it.text = text
             it.setTextColor(color)
         }
-        val dotColor = when (color) {
-            recColor -> recColor
-            textColor, accent -> accent
-            else -> 0xFF3A3F4B.toInt()
+        val dotColor = when {
+            color == recColor -> recColor
+            color == textColor || color == accent -> accent
+            else -> blend(theme.hint, theme.bg, 0.35f)
         }
         previewDot?.background = oval(dotColor)
+        updatePulse()
+    }
+
+    /** Pulse colour effect: while a dictation session runs, the dot and mic key gently blink. */
+    private fun updatePulse() {
+        val dot = previewDot
+        val mic = micKeyView
+        val active = (recordActive || sessionActive) && settings.effect == EFFECT_PULSE && dot != null
+        if (active) {
+            if (pulseAnim == null) {
+                val anim = ValueAnimator.ofFloat(1f, 0.35f, 1f).apply {
+                    duration = 900
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = LinearInterpolator()
+                    addUpdateListener { v ->
+                        val a = v.animatedValue as Float
+                        dot.alpha = a
+                        mic?.alpha = 0.55f + 0.45f * a
+                    }
+                }
+                anim.start()
+                pulseAnim = anim
+            }
+        } else {
+            pulseAnim?.cancel()
+            pulseAnim = null
+            dot?.alpha = 1f
+            mic?.alpha = 1f
+        }
+    }
+
+    private fun openSettings() {
+        try {
+            startActivity(
+                Intent(this, SettingsActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (_: Exception) {
+        }
     }
 
     private fun openSetup(requestMic: Boolean) {
@@ -678,6 +831,5 @@ class VoiceImeService : InputMethodService() {
     companion object {
         private const val ENGINE_URL = "https://voicekeyboard.local/engine.html"
         private const val JS_BRIDGE_NAME = "Android"
-        private const val KEY_HEIGHT = 50
     }
 }
