@@ -71,6 +71,7 @@
     <string name="theme_mono">مشکی</string>
     <string name="theme_light">روشن</string>
     <string name="theme_custom">طرح من</string>
+    <string name="theme_swift">خاكستری SwiftKey</string>
 
     <!-- Settings screen -->
     <string name="settings_title">تنظیمات کیبورد</string>
@@ -80,6 +81,12 @@
     <string name="settings_preview_space">فاصله</string>
     <string name="settings_section_theme">طرح کیبورد (تم)</string>
     <string name="settings_theme_selected">✓ انتخاب شده</string>
+    <string name="settings_section_layout_style">طراحی کیبورد</string>
+    <string name="layout_modern_title">مدرن</string>
+    <string name="layout_modern_desc">نوار متن زنده و دکمه آبی گفتن بالای کلیدها</string>
+    <string name="layout_classic_title">کلاسیک SwiftKey</string>
+    <string name="layout_classic_desc">نوار ابزار و ردیف پیشنهاد بالا، ردیف اعداد و کلیدهای تخت پایین شبیه SwiftKey</string>
+    <string name="classic_space_label">en/fa</string>
     <string name="settings_section_custom">طرح دلخواه من</string>
     <string name="custom_bg">رنگ پس‌زمینه</string>
     <string name="custom_key">رنگ کلیدها</string>

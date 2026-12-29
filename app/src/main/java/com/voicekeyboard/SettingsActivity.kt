@@ -31,6 +31,7 @@ class SettingsActivity : Activity() {
     private var settings = KbSettings()
     private lateinit var previewHost: LinearLayout
     private lateinit var themeGrid: LinearLayout
+    private lateinit var layoutList: LinearLayout
     private lateinit var customHost: LinearLayout
     private lateinit var effectList: LinearLayout
     private lateinit var radiusRow: LinearLayout
@@ -99,6 +100,11 @@ class SettingsActivity : Activity() {
         column.addView(sectionTitle(getString(R.string.settings_section_theme)))
         themeGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(themeGrid)
+
+        // ---- Keyboard layout style ----
+        column.addView(sectionTitle(getString(R.string.settings_section_layout_style)))
+        layoutList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(layoutList)
 
         // ---- Custom theme builder ----
         column.addView(sectionTitle(getString(R.string.settings_section_custom)))
@@ -198,6 +204,7 @@ class SettingsActivity : Activity() {
     private fun renderAll() {
         renderPreview()
         renderThemeGrid()
+        renderLayoutStyles()
         renderCustomCard()
         renderEffects()
         fillChips(
@@ -726,6 +733,24 @@ class SettingsActivity : Activity() {
         return box
     }
 
+    private fun renderLayoutStyles() {
+        layoutList.removeAllViews()
+        val options = listOf(
+            Triple(LAYOUT_MODERN, R.string.layout_modern_title, R.string.layout_modern_desc),
+            Triple(LAYOUT_CLASSIC, R.string.layout_classic_title, R.string.layout_classic_desc),
+        )
+        options.forEach { (id, titleRes, descRes) ->
+            layoutList.addView(
+                optionRow(titleRes, descRes, settings.layoutId == id) {
+                    settings = settings.copy(layoutId = id)
+                    KbSettings.save(this@SettingsActivity, settings)
+                    renderLayoutStyles()
+                    renderPreview()
+                }
+            )
+        }
+    }
+
     private fun renderEffects() {
         effectList.removeAllViews()
         val effects = listOf(
@@ -735,53 +760,59 @@ class SettingsActivity : Activity() {
             Triple(EFFECT_PULSE, R.string.settings_effect_pulse, R.string.settings_effect_pulse_desc),
         )
         effects.forEach { (id, titleRes, descRes) ->
-            val selected = settings.effect == id
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = if (selected) roundedBg(0xFF1C2941.toInt(), 14f, ACCENT)
-                else roundedBg(CARD, 14f, BORDER)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
+            effectList.addView(
+                optionRow(titleRes, descRes, settings.effect == id) {
                     settings = settings.copy(effect = id)
                     KbSettings.save(this@SettingsActivity, settings)
                     renderEffects()
                     renderPreview()
                 }
-                layoutParams = LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
-                }
-            }
-            row.addView(TextView(this).apply {
-                text = if (selected) "●" else "○"
-                textSize = 16f
-                setTextColor(if (selected) ACCENT else HINT)
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
-            })
-            val texts = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = dp(10)
-                }
-            }
-            texts.addView(TextView(this).apply {
-                text = getString(titleRes)
-                textSize = 14.5f
-                setTextColor(TEXT)
-                setTypeface(typeface, Typeface.BOLD)
-            })
-            texts.addView(TextView(this).apply {
-                text = getString(descRes)
-                textSize = 12f
-                setTextColor(HINT)
-                setPadding(0, dp(2), 0, 0)
-            })
-            row.addView(texts)
-            effectList.addView(row)
+            )
         }
+    }
+
+    /** Selectable option card with a radio mark, title and description. */
+    private fun optionRow(titleRes: Int, descRes: Int, selected: Boolean, onClick: () -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = if (selected) roundedBg(0xFF1C2941.toInt(), 14f, ACCENT)
+            else roundedBg(CARD, 14f, BORDER)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        row.addView(TextView(this).apply {
+            text = if (selected) "●" else "○"
+            textSize = 16f
+            setTextColor(if (selected) ACCENT else HINT)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24))
+        })
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(10)
+            }
+        }
+        texts.addView(TextView(this).apply {
+            text = getString(titleRes)
+            textSize = 14.5f
+            setTextColor(TEXT)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        texts.addView(TextView(this).apply {
+            text = getString(descRes)
+            textSize = 12f
+            setTextColor(HINT)
+            setPadding(0, dp(2), 0, 0)
+        })
+        row.addView(texts)
+        return row
     }
 
     private fun fillChips(

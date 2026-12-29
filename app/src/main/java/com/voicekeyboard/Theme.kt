@@ -73,6 +73,13 @@ object Themes {
             0xFF2F7CF6.toInt(), 0xFF1F62D1.toInt(), 0xFF1B1F27.toInt(), 0xFF6B7382.toInt(),
             light = true
         ),
+        // Grey palette that matches the classic SwiftKey-like keyboard screenshot.
+        KeyboardTheme(
+            "swift", R.string.theme_swift,
+            0xFF1B1D21.toInt(), 0xFF15171A.toInt(), 0xFF323439.toInt(),
+            0xFF3A3D44.toInt(), 0xFF4E525C.toInt(), 0xFF2A2D33.toInt(), 0xFF3C4048.toInt(),
+            0xFF4C8DFF.toInt(), 0xFF2F6FD8.toInt(), 0xFFF5F6F8.toInt(), 0xFFA7ABB3.toInt()
+        ),
     )
 
     val all: List<KeyboardTheme> get() = list
@@ -113,6 +120,11 @@ fun luminance(color: Int): Float =
     0.299f * (Color.red(color) / 255f) + 0.587f * (Color.green(color) / 255f) + 0.114f * (Color.blue(color) / 255f)
 
 // Colour effects.
+// Layout styles.
+const val LAYOUT_MODERN = "modern"
+const val LAYOUT_CLASSIC = "classic"
+
+// Colour effects.
 const val EFFECT_NONE = "none"
 const val EFFECT_GRADIENT = "gradient"
 const val EFFECT_GLOW = "glow"
@@ -128,6 +140,7 @@ data class KbSettings(
     val vibration: Boolean = true,
     val sound: Boolean = false,
     val numberRow: Boolean = false,
+    val layoutId: String = LAYOUT_MODERN,
     val customBg: Int = 0xFF14161B.toInt(),
     val customKey: Int = 0xFF2C303A.toInt(),
     val customAccent: Int = 0xFF3D8BFD.toInt(),
@@ -168,6 +181,7 @@ data class KbSettings(
         private const val K_VIBRATION = "vibration"
         private const val K_SOUND = "sound"
         private const val K_NUMBER_ROW = "number_row"
+        private const val K_LAYOUT = "layout"
         private const val K_CUSTOM_BG = "custom_bg"
         private const val K_CUSTOM_KEY = "custom_key"
         private const val K_CUSTOM_ACCENT = "custom_accent"
@@ -183,6 +197,7 @@ data class KbSettings(
                 vibration = p.getBoolean(K_VIBRATION, true),
                 sound = p.getBoolean(K_SOUND, false),
                 numberRow = p.getBoolean(K_NUMBER_ROW, false),
+                layoutId = p.getString(K_LAYOUT, LAYOUT_MODERN) ?: LAYOUT_MODERN,
                 customBg = p.getInt(K_CUSTOM_BG, 0xFF14161B.toInt()),
                 customKey = p.getInt(K_CUSTOM_KEY, 0xFF2C303A.toInt()),
                 customAccent = p.getInt(K_CUSTOM_ACCENT, 0xFF3D8BFD.toInt()),
@@ -199,6 +214,7 @@ data class KbSettings(
                 .putBoolean(K_VIBRATION, s.vibration)
                 .putBoolean(K_SOUND, s.sound)
                 .putBoolean(K_NUMBER_ROW, s.numberRow)
+                .putString(K_LAYOUT, s.layoutId)
                 .putInt(K_CUSTOM_BG, s.customBg)
                 .putInt(K_CUSTOM_KEY, s.customKey)
                 .putInt(K_CUSTOM_ACCENT, s.customAccent)

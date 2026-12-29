@@ -3,6 +3,8 @@ package com.voicekeyboard
 import android.Manifest
 import android.annotation.SuppressLint
 import android.animation.ValueAnimator
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -40,13 +42,17 @@ import java.util.zip.GZIPInputStream
  * Offline voice keyboard. The tinyasr speech engine runs as WebAssembly inside a hidden WebView that
  * is served from the app's own assets (no network). The blue mic key starts/stops 16 kHz recording
  * and the live transcript is shown in the strip above the keys; stopping it inserts the final text.
- * The look (theme, colour effect, key shape/size) comes from KbSettings and reloads on each input.
+ *
+ * Two layouts exist: "modern" (transcript strip + blue dictate key) and "classic" (SwiftKey-like
+ * toolbar, suggestion strip, number row, flat bottom keys and a collapse bar). The look comes from
+ * KbSettings and reloads on each input view.
  */
 class VoiceImeService : InputMethodService() {
 
     private val main = Handler(Looper.getMainLooper())
 
     private var settings = KbSettings()
+    private val classic: Boolean get() = settings.layoutId == LAYOUT_CLASSIC
     private val theme: KeyboardTheme get() = settings.theme
     private val bgColor get() = theme.bg
     private val panelColor get() = theme.panel
@@ -67,7 +73,7 @@ class VoiceImeService : InputMethodService() {
     private var keysContainer: LinearLayout? = null
     private var preview: TextView? = null
     private var previewDot: View? = null
-    private var micKeyView: LinearLayout? = null
+    private var micKeyView: View? = null
     private var micIcon: ImageView? = null
     private var micText: TextView? = null
     private var engineView: WebView? = null
@@ -93,13 +99,38 @@ class VoiceImeService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         rootView?.let { return it }
+        val isClassic = classic
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(6), dp(4), dp(6))
+            if (isClassic) setPadding(dp(2), dp(4), dp(2), dp(2))
+            else setPadding(dp(4), dp(6), dp(4), dp(6))
         }
 
-        // Transcript strip: status dot, live text, and a gear that opens the settings screen.
+        if (isClassic) buildClassicHeader(root) else buildModernHeader(root)
+
+        keysContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(
+            keysContainer,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(if (isClassic) 3 else 8)
+            }
+        )
+        buildKeys()
+
+        // Hidden WebView that hosts the tinyasr WASM engine. It must be attached and laid out to run.
+        val web = engineView ?: createEngine().also { engineView = it }
+        root.addView(web, LinearLayout.LayoutParams(dp(1), dp(1)))
+
+        rootView = root
+        applyTheme()
+        return root
+    }
+
+    /** Modern header: transcript strip with status dot, live text and a gear. */
+    private fun buildModernHeader(root: LinearLayout) {
         val strip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -141,26 +172,88 @@ class VoiceImeService : InputMethodService() {
         root.addView(strip)
         card = strip
         gear = gearButton
+    }
 
-        keysContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+    /** Classic header: SwiftKey-like toolbar (palette, clipboard, translate, mic, info, more) and suggestion strip. */
+    private fun buildClassicHeader(root: LinearLayout) {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(2), dp(4), dp(2))
         }
-        root.addView(
-            keysContainer,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(8)
+        fun tool(res: Int, onClick: () -> Unit): ImageView {
+            val v = ImageView(this@VoiceImeService)
+            v.setImageResource(res)
+            v.setColorFilter(textColor)
+            v.scaleType = ImageView.ScaleType.CENTER
+            v.background = stateBg(0x00000000, blend(bgColor, textColor, 0.14f), 50f)
+            v.isClickable = true
+            v.isFocusable = true
+            v.setOnClickListener {
+                keyFeedback()
+                onClick()
             }
-        )
-        buildKeys()
+            v.layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            return v
+        }
+        bar.addView(tool(R.drawable.ic_palette) { openSettings() })
+        bar.addView(tool(R.drawable.ic_clipboard) { pasteClipboard() })
+        bar.addView(tool(R.drawable.ic_translate) { switchLang() })
+        val micBtn = tool(R.drawable.ic_mic) { toggleRecording() }
+        bar.addView(micBtn)
+        bar.addView(tool(R.drawable.ic_info) { openSetup(requestMic = false) })
+        bar.addView(tool(R.drawable.ic_more) { openSettings() })
+        root.addView(bar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
 
-        // Hidden WebView that hosts the tinyasr WASM engine. It must be attached and laid out to run.
-        val web = createEngine()
-        engineView = web
-        root.addView(web, LinearLayout.LayoutParams(dp(1), dp(1)))
-
-        rootView = root
-        applyTheme()
-        return root
+        // Suggestion strip: collapse circle, live transcript centred like SwiftKey suggestions.
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+            )
+        }
+        val collapse = ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_down)
+            setColorFilter(hintColor)
+            scaleType = ImageView.ScaleType.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1), blend(hintColor, bgColor, 0.35f))
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { requestHideSelf(0) }
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+        }
+        previewDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 0)
+        }
+        preview = TextView(this).apply {
+            setTextColor(hintColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            text = getString(R.string.hint_idle)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(8)
+                rightMargin = dp(8)
+            }
+        }
+        strip.addView(collapse)
+        strip.addView(preview)
+        root.addView(strip)
+        card = strip
+        gear = null
+        micKeyView = micBtn
+        micIcon = micBtn
+        micText = null
     }
 
     /** Applies colours, background effect and panel style to the existing input view. */
@@ -197,13 +290,32 @@ class VoiceImeService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (recordActive || sessionActive) stopRecording(commit = true)
-        // Pick up theme/size changes made in the settings screen while the keyboard was closed.
+        // Pick up theme/size/layout changes made in the settings screen while the keyboard was closed.
         val fresh = KbSettings.load(this)
-        if (fresh != settings) {
+        if (fresh.layoutId != settings.layoutId) {
+            settings = fresh
+            rebuildInputView()
+        } else if (fresh != settings) {
             settings = fresh
             applyTheme()
             buildKeys()
         }
+    }
+
+    /** Rebuilds the whole input view (used when the layout style switches between modern and classic). */
+    private fun rebuildInputView() {
+        val web = engineView
+        (web?.parent as? ViewGroup)?.removeView(web)
+        rootView = null
+        card = null
+        gear = null
+        preview = null
+        previewDot = null
+        micKeyView = null
+        micIcon = null
+        micText = null
+        keysContainer = null
+        setInputView(onCreateInputView())
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -234,7 +346,7 @@ class VoiceImeService : InputMethodService() {
 
     // ---------------------------------------------------------------- keys
 
-    private enum class Kind { CHAR, SPACE, BACKSPACE, ENTER, SHIFT, LANG, MIC, SYMBOLS }
+    private enum class Kind { CHAR, SPACE, BACKSPACE, ENTER, SHIFT, LANG, MIC, SYMBOLS, GAP }
 
     private data class KeySpec(
         val label: String,
@@ -249,6 +361,11 @@ class VoiceImeService : InputMethodService() {
     private fun buildKeys() {
         val container = keysContainer ?: return
         container.removeAllViews()
+        if (classic) {
+            buildClassicKeys(container)
+            paintMicKey()
+            return
+        }
         micKeyView = null
         micIcon = null
         micText = null
@@ -348,10 +465,314 @@ class VoiceImeService : InputMethodService() {
                     setOnClickListener { onKey(spec) }
                 }
                 Kind.MIC -> micKey(spec)
+                Kind.GAP -> View(this)
             }
             row.addView(view, lp)
         }
         parent.addView(row)
+    }
+
+    // ---------------- classic (SwiftKey-like) layout keys ----------------
+
+    private fun buildClassicKeys(container: LinearLayout) {
+        val fs = settings.fontScale
+        when {
+            symbols -> {
+                addClassicRow(container, "۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰".split(" ").map { char(it, fontSp = 19f) })
+                addClassicRow(container, "+ - × ÷ = % @ # $ &".split(" ").map { char(it) })
+                addClassicRow(
+                    container,
+                    ". ، ؟ ! : ؛ ( ) « »".split(" ").map { char(it) } +
+                        listOf(KeySpec("", 1.3f, Kind.BACKSPACE))
+                )
+            }
+            letterLang == "fa" -> {
+                addClassicRow(container, "۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰".split(" ").map { char(it, fontSp = 18f) })
+                addClassicRow(container, "ض ص ث ق ف غ ع ه خ ح ج چ".split(" ").map { char(it) })
+                addClassicRow(container, "ش س ی ب ل ا ت ن م ک گ".split(" ").map { char(it) })
+                addClassicRow(
+                    container,
+                    "ظ ط ژ ز ر ذ د پ و".split(" ").map { char(it) } +
+                        listOf(KeySpec("", 1.3f, Kind.BACKSPACE))
+                )
+            }
+            else -> {
+                addClassicRow(container, "1 2 3 4 5 6 7 8 9 0".split(" ").map { char(it, fontSp = 18f) })
+                addClassicRow(container, "qwertyuiop".map { char(letter(it)) })
+                addClassicRow(
+                    container,
+                    listOf(KeySpec("", 0.35f, Kind.GAP)) +
+                        "asdfghjkl".map { char(letter(it)) } +
+                        listOf(KeySpec("", 0.35f, Kind.GAP))
+                )
+                addClassicRow(
+                    container,
+                    listOf(KeySpec("", 1.3f, Kind.SHIFT)) +
+                        "zxcvbnm".map { char(letter(it)) } +
+                        listOf(KeySpec("", 1.3f, Kind.BACKSPACE))
+                )
+            }
+        }
+        addClassicBottomRow(container)
+
+        // Collapse bar with a centred down chevron, like SwiftKey.
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        bar.addView(
+            ImageView(this).apply {
+                setImageResource(R.drawable.ic_chevron_down)
+                setColorFilter(blend(bgColor, textColor, 0.65f))
+                scaleType = ImageView.ScaleType.CENTER
+                background = stateBg(0x00000000, blend(bgColor, textColor, 0.12f), 50f)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { requestHideSelf(0) }
+            },
+            LinearLayout.LayoutParams(dp(76), dp(28))
+        )
+        container.addView(
+            bar,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(1) }
+        )
+        // Silence unused warning for the font scale when only flat keys are rendered.
+        if (fs < 0f) return
+    }
+
+    private fun addClassicRow(parent: LinearLayout, specs: List<KeySpec>) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(settings.keyHeightDp)
+            ).apply { bottomMargin = dp(6) }
+        }
+        val fs = settings.fontScale
+        for (spec in specs) {
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, spec.weight).apply {
+                leftMargin = dp(3)
+                rightMargin = dp(3)
+            }
+            val view: View = when (spec.kind) {
+                Kind.CHAR -> keyLabel(spec.label, spec.fontSp * fs, textColor).apply {
+                    background = keyBackground(spec.kind)
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.SYMBOLS, Kind.LANG -> keyLabel(spec.label, spec.fontSp, textColor).apply {
+                    background = keyBackground(spec.kind)
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.BACKSPACE -> keyIcon(R.drawable.ic_backspace, textColor, spec.kind).apply {
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.ENTER -> keyIcon(R.drawable.ic_enter, textColor, spec.kind).apply {
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.SHIFT -> keyIcon(R.drawable.ic_shift, if (shift) accent else textColor, spec.kind).apply {
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.SPACE -> keyLabel(spec.label, spec.fontSp, hintColor).apply {
+                    background = keyBackground(spec.kind)
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.MIC -> micKey(spec)
+                Kind.GAP -> View(this)
+            }
+            row.addView(view, lp)
+        }
+        parent.addView(row)
+    }
+
+    /** Classic bottom row: 123, emoji, comma (with a tiny mic), wide en/fa space bar, period, enter. */
+    private fun addClassicBottomRow(container: LinearLayout) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val fs = settings.fontScale
+
+        fun add(v: View, weight: Float) {
+            row.addView(
+                v,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight).apply {
+                    leftMargin = dp(3)
+                    rightMargin = dp(3)
+                }
+            )
+        }
+
+        fun flatLabel(label: String, sizeSp: Float, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextColor(textColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+            includeFontPadding = false
+            background = keyBackground(Kind.SYMBOLS)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                keyFeedback()
+                onClick()
+            }
+        }
+
+        add(flatLabel(if (symbols) "ABC" else "123", 14f * fs) {
+            onKey(KeySpec("123", 1f, Kind.SYMBOLS))
+        }, 1.15f)
+
+        add(
+            ImageView(this).apply {
+                setImageResource(R.drawable.ic_emoji)
+                setColorFilter(textColor)
+                scaleType = ImageView.ScaleType.CENTER
+                background = keyBackground(Kind.SYMBOLS)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    keyFeedback()
+                    commit("😊")
+                }
+            },
+            1.0f
+        )
+
+        add(classicCommaKey(), 1.0f)
+        add(classicSpaceKey(), 4.2f)
+        add(classicPeriodKey(), 1.0f)
+
+        add(
+            ImageView(this).apply {
+                setImageResource(R.drawable.ic_enter)
+                setColorFilter(textColor)
+                scaleType = ImageView.ScaleType.CENTER
+                background = keyBackground(Kind.ENTER)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    keyFeedback()
+                    enterKey()
+                }
+            },
+            1.3f
+        )
+        container.addView(
+            row,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(settings.keyHeightDp + 4)
+            ).apply { bottomMargin = dp(5) }
+        )
+    }
+
+    /** Comma key with a small mic above it; tapping the mic starts/stops dictation. */
+    private fun classicCommaKey(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = keyBackground(Kind.SYMBOLS)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                keyFeedback()
+                commit(if (letterLang == "fa") "،" else ",")
+            }
+        }
+        box.addView(
+            ImageView(this).apply {
+                setImageResource(R.drawable.ic_mic)
+                setColorFilter(hintColor)
+                scaleType = ImageView.ScaleType.CENTER
+                isClickable = true
+                setOnClickListener {
+                    keyFeedback()
+                    toggleRecording()
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(16))
+            }
+        )
+        box.addView(
+            TextView(this).apply {
+                text = if (letterLang == "fa") "،" else ","
+                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f * settings.fontScale)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+            }
+        )
+        return box
+    }
+
+    /** Wide space bar with "en/fa" and side arrows that switch the letter language. */
+    private fun classicSpaceKey(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = keyBackground(Kind.CHAR)
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(4), 0, dp(4), 0)
+            setOnClickListener {
+                keyFeedback()
+                commit(" ")
+            }
+        }
+        fun arrow(label: String): TextView = TextView(this).apply {
+            text = label
+            textSize = 20f
+            setTextColor(blend(hintColor, textColor, 0.3f))
+            gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener {
+                keyFeedback()
+                switchLang()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(28), ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        box.addView(arrow("‹"))
+        box.addView(
+            TextView(this).apply {
+                text = getString(R.string.classic_space_label)
+                setTextColor(hintColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f * settings.fontScale)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        )
+        box.addView(arrow("›"))
+        return box
+    }
+
+    /** Period key with a small "!?" hint above it, like SwiftKey's punctuation key. */
+    private fun classicPeriodKey(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = keyBackground(Kind.SYMBOLS)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                keyFeedback()
+                commit(".")
+            }
+        }
+        box.addView(
+            TextView(this).apply {
+                text = "!؟"
+                setTextColor(hintColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+            }
+        )
+        box.addView(
+            TextView(this).apply {
+                text = "."
+                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f * settings.fontScale)
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+            }
+        )
+        return box
     }
 
     private fun keyLabel(label: String, sizeSp: Float, color: Int): TextView = TextView(this).apply {
@@ -407,7 +828,16 @@ class VoiceImeService : InputMethodService() {
         return box
     }
 
+    private fun isFlatKind(kind: Kind): Boolean =
+        kind == Kind.MIC || kind == Kind.ENTER || kind == Kind.BACKSPACE ||
+            kind == Kind.SHIFT || kind == Kind.SYMBOLS
+
     private fun keyBackground(kind: Kind): Drawable {
+        val radius = settings.radiusDp.toFloat()
+        if (classic && isFlatKind(kind)) {
+            val press = blend(bgColor, textColor, if (theme.light) 0.10f else 0.14f)
+            return stateBg(0x00000000, press, minOf(radius, 12f))
+        }
         val normal = when (kind) {
             Kind.MIC -> if (recordActive) recColor else accent
             Kind.ENTER, Kind.BACKSPACE, Kind.SHIFT, Kind.SYMBOLS, Kind.LANG -> specialColor
@@ -418,7 +848,6 @@ class VoiceImeService : InputMethodService() {
             Kind.ENTER, Kind.BACKSPACE, Kind.SHIFT, Kind.SYMBOLS, Kind.LANG -> specialPressed
             else -> keyPressed
         }
-        val radius = settings.radiusDp.toFloat()
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), keyShape(pressed, radius, kind, true))
             addState(intArrayOf(), keyShape(normal, radius, kind, false))
@@ -448,6 +877,11 @@ class VoiceImeService : InputMethodService() {
     private fun paintMicKey() {
         val box = micKeyView ?: return
         micIcon?.setImageResource(if (recordActive) R.drawable.ic_stop else R.drawable.ic_mic)
+        if (classic) {
+            micIcon?.setColorFilter(if (recordActive) recColor else textColor)
+        } else {
+            micIcon?.setColorFilter(Color.WHITE)
+        }
         micText?.text = getString(if (recordActive) R.string.key_stop else R.string.key_dictate)
         box.background = keyBackground(Kind.MIC)
         updatePulse()
@@ -470,17 +904,29 @@ class VoiceImeService : InputMethodService() {
                 shift = !shift
                 buildKeys()
             }
-            Kind.LANG -> {
-                letterLang = if (letterLang == "fa") "en" else "fa"
-                shift = false
-                symbols = false
-                buildKeys()
-            }
+            Kind.LANG -> switchLang()
             Kind.SYMBOLS -> {
                 symbols = !symbols
                 buildKeys()
             }
             Kind.MIC -> toggleRecording()
+            Kind.GAP -> Unit
+        }
+    }
+
+    private fun switchLang() {
+        letterLang = if (letterLang == "fa") "en" else "fa"
+        shift = false
+        symbols = false
+        buildKeys()
+    }
+
+    private fun pasteClipboard() {
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+            if (!text.isNullOrEmpty()) commit(text)
+        } catch (_: Exception) {
         }
     }
 
