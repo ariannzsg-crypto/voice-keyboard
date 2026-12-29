@@ -3,6 +3,9 @@
 
     <!-- Speech dictation records the microphone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- In-app update check and APK download from GitHub. Speech recognition stays offline. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature
         android:name="android.hardware.microphone"
@@ -39,6 +42,13 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <!-- Serves the downloaded update APK to the system installer. -->
+        <provider
+            android:name=".UpdateProvider"
+            android:authorities="com.voicekeyboard.updates"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>

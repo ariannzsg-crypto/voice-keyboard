@@ -11,8 +11,10 @@ captures/
 *.ap_
 *.dex
 
-# Local toolchain
+# Local toolchain and release signing (never commit keys)
 .toolchain/
+signing/
+keystore.properties
 
 # IDE
 .idea/

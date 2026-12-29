@@ -22,7 +22,7 @@
 
     <!-- Setup screen -->
     <string name="setup_title">کیبورد صوتی آفلاین</string>
-    <string name="setup_subtitle">نوشتن با صدا و با کلیدها. تبدیل گفتار فارسی به متن با موتور tinyasr روی خود گوشی انجام می‌شود و به اینترنت نیاز ندارد.</string>
+    <string name="setup_subtitle">نوشتن با صدا و با کلیدها. تبدیل گفتار فارسی به متن با موتور tinyasr روی خود گوشی و بدون اینترنت انجام می‌شود.</string>
     <string name="setup_step1">۱. فعال کردن کیبورد در تنظیمات</string>
     <string name="setup_step2">۲. انتخاب «کیبورد صوتی»</string>
     <string name="setup_step3">۳. اجازه میکروفون</string>
@@ -34,4 +34,21 @@
     <string name="setup_status_mic_no">اجازه میکروفون: داده نشده ❌</string>
     <string name="setup_usage">روش استفاده: در هر برنامه‌ای که کادر متن دارد، کیبورد را باز کنید، دکمه «گفتن» را بزنید و صحبت کنید. متن هم‌زمان بالای کیبورد نوشته می‌شود و با «توقف» در کادر متن قرار می‌گیرد. دکمه «فا/EN» چیدمان کلیدها را عوض می‌کند.</string>
     <string name="setup_model_note">مدل گفتار: فارسی (fa) همراه با کلمات انگلیسی داخل فارسی. مدل‌ها و موتور tinyasr با مجوز Apache 2.0 هستند و داخل برنامه هستند و بارگذاری آن‌ها چند ثانیه طول می‌کشد.</string>
+
+    <!-- In-app update -->
+    <string name="update_title">به‌روزرسانی برنامه</string>
+    <string name="update_note">بررسی نسخه جدید از صفحه GitHub برنامه انجام می‌شود؛ فقط بررسی و دانلود به‌روزرسانی به اینترنت نیاز دارد. گفتار به متن همچنان آفلاین است.</string>
+    <string name="update_current_version">نسخه نصب‌شده: %1$s</string>
+    <string name="update_check">بررسی به‌روزرسانی</string>
+    <string name="update_checking">در حال بررسی به‌روزرسانی…</string>
+    <string name="update_up_to_date">برنامه به‌روز است (نسخه %1$s).</string>
+    <string name="update_available">نسخه جدید %1$s موجود است.</string>
+    <string name="update_download_install">دانلود و نصب نسخه %1$s</string>
+    <string name="update_downloading">در حال دانلود به‌روزرسانی… %1$d٪</string>
+    <string name="update_ready">دانلود کامل شد. برای نصب، صفحه نصب اندروید را تأیید کنید.</string>
+    <string name="update_check_failed">بررسی به‌روزرسانی ناموفق بود. اتصال اینترنت را بررسی کنید.</string>
+    <string name="update_download_failed">دانلود به‌روزرسانی ناموفق بود. دوباره تلاش کنید.</string>
+    <string name="update_need_permission">برای نصب، اجازه «نصب برنامه‌های ناشناس» را به کیبورد صوتی بدهید و برگردید، سپس دوباره «نصب به‌روزرسانی» را بزنید.</string>
+    <string name="update_install">نصب به‌روزرسانی</string>
+    <string name="update_install_failed">باز کردن صفحه نصب ممکن نشد.</string>
 </resources>
