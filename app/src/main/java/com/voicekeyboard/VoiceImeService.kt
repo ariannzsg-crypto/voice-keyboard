@@ -7,13 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -86,6 +80,7 @@ class VoiceImeService : InputMethodService() {
     private var pulseAnim: ValueAnimator? = null
     private var auroraAnim: ValueAnimator? = null
     private var auroraPhase = 0f
+    private var auroraMic: GradientDrawable? = null
 
     private var engineReady = false
     private var engineError: String? = null
@@ -289,12 +284,7 @@ class VoiceImeService : InputMethodService() {
         } else if (settings.effect == EFFECT_AURORA) {
             val g = auroraShift(theme.accent, auroraPhase)
             orientation = GradientDrawable.Orientation.LEFT_RIGHT
-            colors = intArrayOf(
-                blend(theme.panel, g[0], 0.18f),
-                blend(theme.panel, g[2], 0.40f),
-                blend(theme.panel, g[1], 0.44f),
-                blend(theme.panel, g[3], 0.18f)
-            )
+            colors = auroraPanelColors()
             setStroke(dp(2), blend(theme.panel, g[1], 0.95f))
         } else {
             setColor(theme.panel)
@@ -334,6 +324,7 @@ class VoiceImeService : InputMethodService() {
         micIcon = null
         micText = null
         keysContainer = null
+        auroraMic = null
         setInputView(onCreateInputView())
     }
 
@@ -907,7 +898,12 @@ class VoiceImeService : InputMethodService() {
             }
         )
         micText?.text = getString(if (recordActive) R.string.key_stop else R.string.key_dictate)
-        box.background = if (aurora) auroraMicBg(accent) else keyBackground(Kind.MIC)
+        if (aurora) {
+            box.background = auroraMicBg(accent)
+        } else {
+            auroraMic = null
+            box.background = keyBackground(Kind.MIC)
+        }
         updatePulse()
         updateAurora()
     }
@@ -1165,49 +1161,6 @@ class VoiceImeService : InputMethodService() {
         }
     }
 
-    /**
-     * Round glowing halo for the classic toolbar mic, drawn inside its bounds.
-     * It uses a radial gradient (bright core, blue and violet edges) and a bright rim,
-     * so it is always a circle and never looks stretched or leaks outside the button.
-     */
-    private inner class AuroraHalo : Drawable() {
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(2).toFloat()
-        }
-
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            if (b.isEmpty) return
-            val cx = b.exactCenterX()
-            val cy = b.exactCenterY()
-            val r = minOf(b.width(), b.height()) / 2f - dp(2)
-            if (r <= 0f) return
-            val g = auroraShift(accent, auroraPhase)
-            fill.shader = RadialGradient(
-                cx, cy, r,
-                intArrayOf(
-                    blend(g[1], Color.WHITE, 0.45f),
-                    g[1],
-                    g[0],
-                    g[2]
-                ),
-                floatArrayOf(0f, 0.40f, 0.74f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, cy, r, fill)
-            rim.shader = null
-            rim.color = withAlpha(blend(g[1], Color.WHITE, 0.6f), 225)
-            canvas.drawCircle(cx, cy, r - rim.strokeWidth / 2f, rim)
-        }
-
-        override fun setAlpha(alpha: Int) {}
-        override fun setColorFilter(colorFilter: ColorFilter?) {}
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
     /** Aurora (Telegram-style) glow: four shades around the accent hue, shifted by [phase]. */
     private fun auroraShift(base: Int, phase: Float): IntArray {
         val hsv = FloatArray(3)
@@ -1229,21 +1182,38 @@ class VoiceImeService : InputMethodService() {
         )
     }
 
-    /** Glowing mic key: rounded gradient pill in modern layout, round halo in classic toolbar. */
-    private fun auroraMicBg(base: Int): Drawable {
-        if (classic) return AuroraHalo()
+    private fun auroraMicColors(base: Int): IntArray {
         val g = auroraShift(base, auroraPhase)
-        return GradientDrawable().apply {
+        return intArrayOf(
+            blend(g[1], Color.WHITE, 0.25f),
+            g[1],
+            g[0],
+            blend(g[2], Color.WHITE, 0.12f)
+        )
+    }
+
+    private fun auroraPanelColors(): IntArray {
+        val g = auroraShift(theme.accent, auroraPhase)
+        return intArrayOf(
+            blend(theme.panel, g[0], 0.18f),
+            blend(theme.panel, g[2], 0.40f),
+            blend(theme.panel, g[1], 0.44f),
+            blend(theme.panel, g[3], 0.18f)
+        )
+    }
+
+    /** Glowing mic key: soft gradient pill with a bright rim (kept inside the key bounds). */
+    private fun auroraMicBg(base: Int): Drawable {
+        val g = auroraShift(base, auroraPhase)
+        val radius = if (classic) 20 else settings.radiusDp
+        val d = GradientDrawable().apply {
             orientation = GradientDrawable.Orientation.TL_BR
-            colors = intArrayOf(
-                blend(g[1], Color.WHITE, 0.25f),
-                g[1],
-                g[0],
-                blend(g[2], Color.WHITE, 0.12f)
-            )
-            cornerRadius = dp(settings.radiusDp).toFloat()
+            colors = auroraMicColors(base)
+            cornerRadius = dp(radius).toFloat()
             setStroke(dp(2), blend(g[1], Color.WHITE, 0.6f))
         }
+        auroraMic = d
+        return d
     }
 
     /** Runs the aurora animation only while a dictation session is active. */
@@ -1270,17 +1240,27 @@ class VoiceImeService : InputMethodService() {
         }
     }
 
+    /** Updates the existing gradient colours in place: no new views, no layout passes, no custom drawing. */
     private fun repaintAurora() {
         if (settings.effect != EFFECT_AURORA) return
         try {
-            micKeyView?.background = auroraMicBg(accent)
-            card?.background = panelShape()
+            val g = auroraShift(accent, auroraPhase)
+            val micBg = auroraMic
+            if (micBg != null) {
+                micBg.colors = auroraMicColors(accent)
+                micBg.setStroke(dp(2), blend(g[1], Color.WHITE, 0.6f))
+            } else {
+                micKeyView?.background = auroraMicBg(accent)
+            }
+            val panelBg = card?.background as? GradientDrawable
+            if (panelBg != null) {
+                panelBg.colors = auroraPanelColors()
+                panelBg.setStroke(dp(2), blend(theme.panel, g[1], 0.95f))
+            }
         } catch (_: Exception) {
         }
     }
 
-    private fun withAlpha(color: Int, a: Int): Int =
-        (color and 0x00FFFFFF) or ((a and 0xFF) shl 24)
 
     private fun openSettings() {
         try {
