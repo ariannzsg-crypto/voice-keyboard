@@ -128,6 +128,7 @@ const val LAYOUT_CLASSIC = "classic"
 const val EFFECT_NONE = "none"
 const val EFFECT_GRADIENT = "gradient"
 const val EFFECT_GLOW = "glow"
+const val EFFECT_AURORA = "aurora"
 const val EFFECT_PULSE = "pulse"
 
 /** User settings of the keyboard, stored in SharedPreferences. */

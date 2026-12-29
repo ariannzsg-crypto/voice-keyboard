@@ -78,6 +78,8 @@ class VoiceImeService : InputMethodService() {
     private var micText: TextView? = null
     private var engineView: WebView? = null
     private var pulseAnim: ValueAnimator? = null
+    private var auroraAnim: ValueAnimator? = null
+    private var auroraPhase = 0f
 
     private var engineReady = false
     private var engineError: String? = null
@@ -270,6 +272,7 @@ class VoiceImeService : InputMethodService() {
             showPreview(getString(R.string.hint_idle), theme.hint)
         }
         updatePulse()
+        updateAurora()
     }
 
     private fun panelShape(): GradientDrawable = GradientDrawable().apply {
@@ -277,6 +280,15 @@ class VoiceImeService : InputMethodService() {
         if (settings.effect == EFFECT_GRADIENT) {
             orientation = GradientDrawable.Orientation.TL_BR
             colors = intArrayOf(theme.panel, blend(theme.panel, theme.accent, 0.16f))
+        } else if (settings.effect == EFFECT_AURORA) {
+            val g = auroraShift(theme.accent, auroraPhase)
+            orientation = GradientDrawable.Orientation.LEFT_RIGHT
+            colors = intArrayOf(
+                blend(theme.panel, g[0], 0.20f),
+                blend(theme.panel, g[1], 0.34f),
+                blend(theme.panel, g[2], 0.20f)
+            )
+            setStroke(dp(1), blend(theme.panel, g[1], 0.85f))
         } else {
             setColor(theme.panel)
         }
@@ -331,6 +343,8 @@ class VoiceImeService : InputMethodService() {
     override fun onDestroy() {
         pulseAnim?.cancel()
         pulseAnim = null
+        auroraAnim?.cancel()
+        auroraAnim = null
         recorder?.stop()
         recorder = null
         engineView?.let { web ->
@@ -876,15 +890,19 @@ class VoiceImeService : InputMethodService() {
 
     private fun paintMicKey() {
         val box = micKeyView ?: return
+        val aurora = settings.effect == EFFECT_AURORA
         micIcon?.setImageResource(if (recordActive) R.drawable.ic_stop else R.drawable.ic_mic)
-        if (classic) {
-            micIcon?.setColorFilter(if (recordActive) recColor else textColor)
-        } else {
-            micIcon?.setColorFilter(Color.WHITE)
-        }
+        micIcon?.setColorFilter(
+            if (classic) {
+                if (aurora) Color.WHITE else if (recordActive) recColor else textColor
+            } else {
+                Color.WHITE
+            }
+        )
         micText?.text = getString(if (recordActive) R.string.key_stop else R.string.key_dictate)
-        box.background = keyBackground(Kind.MIC)
+        box.background = if (aurora) auroraMicBg(accent) else keyBackground(Kind.MIC)
         updatePulse()
+        updateAurora()
     }
 
     private fun onKey(spec: KeySpec) {
@@ -1139,6 +1157,86 @@ class VoiceImeService : InputMethodService() {
             mic?.alpha = 1f
         }
     }
+
+    /** Aurora (Telegram-style) glow: four shades around the accent hue, shifted by [phase]. */
+    private fun auroraShift(base: Int, phase: Float): IntArray {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(base, hsv)
+        val h0 = hsv[0]
+        val s = hsv[1].coerceAtLeast(0.35f)
+        val v = hsv[2].coerceAtLeast(0.8f)
+        fun col(dHue: Float, dv: Float = 0f): Int {
+            val h = ((h0 + dHue) % 360f + 360f) % 360f
+            return Color.HSVToColor(floatArrayOf(h, s, (v + dv).coerceIn(0f, 1f)))
+        }
+        val a = kotlin.math.sin(phase)
+        val b = kotlin.math.cos(phase)
+        return intArrayOf(
+            col(-32f * a),
+            col(0f, 0.14f * b),
+            col(28f * b),
+            col(16f * a)
+        )
+    }
+
+    /** Glowing mic key: rounded gradient pill in modern layout, soft halo disc in classic toolbar. */
+    private fun auroraMicBg(base: Int): Drawable {
+        val g = auroraShift(base, auroraPhase)
+        return GradientDrawable().apply {
+            if (classic) {
+                shape = GradientDrawable.OVAL
+                colors = intArrayOf(
+                    withAlpha(g[0], 210), withAlpha(g[1], 170), withAlpha(g[2], 210)
+                )
+            } else {
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = g
+                cornerRadius = dp(settings.radiusDp).toFloat()
+                setStroke(dp(2), blend(g[1], Color.WHITE, 0.55f))
+            }
+        }
+    }
+
+    /** Runs the aurora animation only while a dictation session is active. */
+    private fun updateAurora() {
+        val active = settings.effect == EFFECT_AURORA && (recordActive || sessionActive)
+        if (active) {
+            if (auroraAnim == null) {
+                auroraAnim = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
+                    duration = 2200
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = LinearInterpolator()
+                    addUpdateListener { v ->
+                        auroraPhase = v.animatedValue as Float
+                        repaintAurora()
+                    }
+                    start()
+                }
+            }
+        } else {
+            auroraAnim?.cancel()
+            auroraAnim = null
+            auroraPhase = 0f
+            micKeyView?.scaleX = 1f
+            micKeyView?.scaleY = 1f
+            if (settings.effect == EFFECT_AURORA) repaintAurora()
+        }
+    }
+
+    private fun repaintAurora() {
+        if (settings.effect != EFFECT_AURORA) return
+        val mic = micKeyView
+        mic?.background = auroraMicBg(accent)
+        card?.background = panelShape()
+        if (recordActive || sessionActive) {
+            val k = 1f + 0.05f * (0.5f - 0.5f * kotlin.math.cos(auroraPhase))
+            mic?.scaleX = k
+            mic?.scaleY = k
+        }
+    }
+
+    private fun withAlpha(color: Int, a: Int): Int =
+        (color and 0x00FFFFFF) or ((a and 0xFF) shl 24)
 
     private fun openSettings() {
         try {

@@ -106,6 +106,8 @@
     <string name="settings_effect_gradient_desc">پس‌زمینه و کلیدها دو رنگ دارند</string>
     <string name="settings_effect_glow">درخشش</string>
     <string name="settings_effect_glow_desc">دور کلیدها و نوار متن خط نورانی است</string>
+    <string name="settings_effect_aurora">درخشش زنده</string>
+    <string name="settings_effect_aurora_desc">نور آبی و بنفش مثل ضبط صدا در تلگرام دور دکمه میکروفون و نوار متن می‌چرخد</string>
     <string name="settings_effect_pulse">تپش نور</string>
     <string name="settings_effect_pulse_desc">هنگام شنیدن، نور نقطه و دکمه چشمک می‌زند</string>
     <string name="settings_section_size">اندازه و شکل کلیدها</string>

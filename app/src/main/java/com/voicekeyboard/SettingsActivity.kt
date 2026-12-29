@@ -284,6 +284,14 @@ class SettingsActivity : Activity() {
                 if (settings.effect == EFFECT_GRADIENT) {
                     orientation = GradientDrawable.Orientation.TL_BR
                     colors = intArrayOf(t.panel, blend(t.panel, t.accent, 0.16f))
+                } else if (settings.effect == EFFECT_AURORA) {
+                    orientation = GradientDrawable.Orientation.LEFT_RIGHT
+                    colors = intArrayOf(
+                        blend(t.panel, blend(t.accent, 0xFF22D3EE.toInt(), 0.45f), 0.30f),
+                        blend(t.panel, t.accent, 0.36f),
+                        blend(t.panel, blend(t.accent, 0xFF8B5CF6.toInt(), 0.45f), 0.30f)
+                    )
+                    setStroke(dp(1), blend(t.panel, t.accent, 0.85f))
                 } else {
                     setColor(t.panel)
                 }
@@ -294,7 +302,7 @@ class SettingsActivity : Activity() {
             setPadding(dp(10), dp(6), dp(8), dp(6))
         }
         val dotColor = when (settings.effect) {
-            EFFECT_PULSE, EFFECT_GLOW -> t.accent
+            EFFECT_PULSE, EFFECT_GLOW, EFFECT_AURORA -> t.accent
             else -> blend(t.hint, t.bg, 0.35f)
         }
         strip.addView(View(this).apply {
@@ -407,6 +415,14 @@ class SettingsActivity : Activity() {
                 val bottom = if (kind == "char") blend(normal, t.bg2, 0.10f) else normal
                 orientation = GradientDrawable.Orientation.TOP_BOTTOM
                 colors = intArrayOf(top, bottom)
+            } else if (settings.effect == EFFECT_AURORA && kind == "mic") {
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(
+                    blend(normal, 0xFF22D3EE.toInt(), 0.5f),
+                    normal,
+                    blend(normal, 0xFF8B5CF6.toInt(), 0.5f)
+                )
+                setStroke(dp(1), blend(normal, Color.WHITE, 0.55f))
             } else {
                 setColor(normal)
             }
@@ -757,6 +773,7 @@ class SettingsActivity : Activity() {
             Triple(EFFECT_NONE, R.string.settings_effect_none, R.string.settings_effect_none_desc),
             Triple(EFFECT_GRADIENT, R.string.settings_effect_gradient, R.string.settings_effect_gradient_desc),
             Triple(EFFECT_GLOW, R.string.settings_effect_glow, R.string.settings_effect_glow_desc),
+            Triple(EFFECT_AURORA, R.string.settings_effect_aurora, R.string.settings_effect_aurora_desc),
             Triple(EFFECT_PULSE, R.string.settings_effect_pulse, R.string.settings_effect_pulse_desc),
         )
         effects.forEach { (id, titleRes, descRes) ->
