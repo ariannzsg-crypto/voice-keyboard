@@ -7,7 +7,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -284,11 +290,12 @@ class VoiceImeService : InputMethodService() {
             val g = auroraShift(theme.accent, auroraPhase)
             orientation = GradientDrawable.Orientation.LEFT_RIGHT
             colors = intArrayOf(
-                blend(theme.panel, g[0], 0.20f),
-                blend(theme.panel, g[1], 0.34f),
-                blend(theme.panel, g[2], 0.20f)
+                blend(theme.panel, g[0], 0.18f),
+                blend(theme.panel, g[2], 0.40f),
+                blend(theme.panel, g[1], 0.44f),
+                blend(theme.panel, g[3], 0.18f)
             )
-            setStroke(dp(1), blend(theme.panel, g[1], 0.85f))
+            setStroke(dp(2), blend(theme.panel, g[1], 0.95f))
         } else {
             setColor(theme.panel)
         }
@@ -1158,6 +1165,49 @@ class VoiceImeService : InputMethodService() {
         }
     }
 
+    /**
+     * Round glowing halo for the classic toolbar mic, drawn inside its bounds.
+     * It uses a radial gradient (bright core, blue and violet edges) and a bright rim,
+     * so it is always a circle and never looks stretched or leaks outside the button.
+     */
+    private inner class AuroraHalo : Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat()
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            val r = minOf(b.width(), b.height()) / 2f - dp(2)
+            if (r <= 0f) return
+            val g = auroraShift(accent, auroraPhase)
+            fill.shader = RadialGradient(
+                cx, cy, r,
+                intArrayOf(
+                    blend(g[1], Color.WHITE, 0.45f),
+                    g[1],
+                    g[0],
+                    g[2]
+                ),
+                floatArrayOf(0f, 0.40f, 0.74f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, r, fill)
+            rim.shader = null
+            rim.color = withAlpha(blend(g[1], Color.WHITE, 0.6f), 225)
+            canvas.drawCircle(cx, cy, r - rim.strokeWidth / 2f, rim)
+        }
+
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
     /** Aurora (Telegram-style) glow: four shades around the accent hue, shifted by [phase]. */
     private fun auroraShift(base: Int, phase: Float): IntArray {
         val hsv = FloatArray(3)
@@ -1179,21 +1229,20 @@ class VoiceImeService : InputMethodService() {
         )
     }
 
-    /** Glowing mic key: rounded gradient pill in modern layout, soft halo disc in classic toolbar. */
+    /** Glowing mic key: rounded gradient pill in modern layout, round halo in classic toolbar. */
     private fun auroraMicBg(base: Int): Drawable {
+        if (classic) return AuroraHalo()
         val g = auroraShift(base, auroraPhase)
         return GradientDrawable().apply {
-            if (classic) {
-                shape = GradientDrawable.OVAL
-                colors = intArrayOf(
-                    withAlpha(g[0], 210), withAlpha(g[1], 170), withAlpha(g[2], 210)
-                )
-            } else {
-                orientation = GradientDrawable.Orientation.TL_BR
-                colors = g
-                cornerRadius = dp(settings.radiusDp).toFloat()
-                setStroke(dp(2), blend(g[1], Color.WHITE, 0.55f))
-            }
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(
+                blend(g[1], Color.WHITE, 0.25f),
+                g[1],
+                g[0],
+                blend(g[2], Color.WHITE, 0.12f)
+            )
+            cornerRadius = dp(settings.radiusDp).toFloat()
+            setStroke(dp(2), blend(g[1], Color.WHITE, 0.6f))
         }
     }
 
@@ -1203,7 +1252,7 @@ class VoiceImeService : InputMethodService() {
         if (active) {
             if (auroraAnim == null) {
                 auroraAnim = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
-                    duration = 2200
+                    duration = 1800
                     repeatCount = ValueAnimator.INFINITE
                     interpolator = LinearInterpolator()
                     addUpdateListener { v ->
@@ -1217,21 +1266,16 @@ class VoiceImeService : InputMethodService() {
             auroraAnim?.cancel()
             auroraAnim = null
             auroraPhase = 0f
-            micKeyView?.scaleX = 1f
-            micKeyView?.scaleY = 1f
             if (settings.effect == EFFECT_AURORA) repaintAurora()
         }
     }
 
     private fun repaintAurora() {
         if (settings.effect != EFFECT_AURORA) return
-        val mic = micKeyView
-        mic?.background = auroraMicBg(accent)
-        card?.background = panelShape()
-        if (recordActive || sessionActive) {
-            val k = 1f + 0.05f * (0.5f - 0.5f * kotlin.math.cos(auroraPhase))
-            mic?.scaleX = k
-            mic?.scaleY = k
+        try {
+            micKeyView?.background = auroraMicBg(accent)
+            card?.background = panelShape()
+        } catch (_: Exception) {
         }
     }
 
