@@ -1,0 +1,144 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>tinyasr engine</title></head>
+<body>
+<script>
+// tinyasr speech engine (WebAssembly, one thread) wrapped for the keyboard.
+// The model (fa.tzf) and the VAD (silero_vad.onnx) are streamed from the app assets by the host WebViewClient.
+// Kotlin calls TinyASR.start / pushPcm / finish / cancel and receives results through the "Android" bridge.
+const T = { x: null, M: 0, S: 0, ready: false, committed: [], open: [], tail: [] };
+
+function mem() { return new Uint8Array(T.x.memory.buffer); }
+function str(p) {
+  if (!p) return "";
+  const m = mem();
+  let e = p;
+  while (m[e]) e++;
+  return new TextDecoder().decode(m.subarray(p, e));
+}
+function putBytes(u8) {
+  const p = T.x.tinyasr_alloc(u8.length);
+  mem().set(u8, p);
+  return [p, u8.length];
+}
+function putStr(s) { return putBytes(new TextEncoder().encode(s + "\0")); }
+function withPcm(a, f) {
+  const p = T.x.tinyasr_alloc(a.length * 4);
+  new Float32Array(T.x.memory.buffer, p, a.length).set(a);
+  try { return f(p); } finally { T.x.tinyasr_dealloc(p, a.length * 4); }
+}
+
+// Same rule as the tinyasr web demo: a space before each word unless the word is joined to the previous one.
+function words(ws) {
+  let out = "";
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i];
+    if (w.text === "\n" || w.text === "\n\n") { out += w.text; continue; }
+    if (i && !w.join) out += " ";
+    out += w.text;
+  }
+  return out;
+}
+
+function reset() { T.committed = []; T.open = []; T.tail = []; }
+
+function postText() {
+  Android.onText(words(T.committed), words(T.open.concat(T.tail)));
+}
+
+function handleEvents(ev) {
+  let changed = false;
+  for (const e of ev) {
+    if (e.type === "commit") {
+      T.committed.push(...e.words); T.open = []; T.tail = []; changed = true;
+    } else if (e.type === "replace") {
+      T.committed.splice(0, T.committed.length, ...e.words); T.open = []; T.tail = []; changed = true;
+    } else if (e.type === "partial") {
+      T.open = e.open || []; T.tail = e.tail || []; changed = true;
+    }
+  }
+  if (changed) postText();
+}
+
+window.TinyASR = {
+  async boot() {
+    try {
+      const [wasm, vad, model] = await Promise.all([
+        fetch("tinyasr.wasm").then(r => { if (!r.ok) throw new Error("wasm " + r.status); return r.arrayBuffer(); }),
+        fetch("vad.onnx").then(r => { if (!r.ok) throw new Error("vad " + r.status); return r.arrayBuffer(); }),
+        fetch("model.tzf").then(r => { if (!r.ok) throw new Error("model " + r.status); return r.arrayBuffer(); })
+      ]);
+      const ex = new WebAssembly.Instance(new WebAssembly.Module(wasm), {
+        env: { now: () => performance.now() / 1000 }
+      }).exports;
+      T.x = ex;
+      const a = putBytes(new Uint8Array(model));
+      const v = putBytes(new Uint8Array(vad));
+      const err = ex.tinyasr_alloc(256);
+      mem()[err] = 0;
+      const m = ex.tinyasr_load(a[0], a[1], v[0], v[1], err, 256);
+      const e = str(err);
+      ex.tinyasr_dealloc(a[0], a[1]);
+      ex.tinyasr_dealloc(v[0], v[1]);
+      ex.tinyasr_dealloc(err, 256);
+      if (!m) throw new Error(e || "model load failed");
+      T.M = m;
+      T.ready = true;
+      Android.onReady();
+    } catch (err) {
+      Android.onError(String((err && err.message) || err));
+    }
+  },
+
+  start(lang) {
+    if (!T.ready) { Android.onError("engine is not ready"); return; }
+    if (T.S) { T.x.tinyasr_session_free(T.S); T.S = 0; }
+    reset();
+    const l = putStr(lang || "fa");
+    const err = T.x.tinyasr_alloc(512);
+    mem()[err] = 0;
+    const p = T.x.tinyasr_session_new(T.M, l[0], T.x.tinyasr_clock(), 1, 0, err, 512);
+    const e = str(err);
+    T.x.tinyasr_dealloc(l[0], l[1]);
+    T.x.tinyasr_dealloc(err, 512);
+    if (!p) { Android.onError(e || "session failed"); return; }
+    T.S = p;
+    Android.onText("", "");
+  },
+
+  // PCM16 little-endian mono 16 kHz, base64 encoded.
+  pushPcm(b64) {
+    if (!T.S) return;
+    const bin = atob(b64);
+    const n = bin.length >> 1;
+    const f = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+      if (s >= 32768) s -= 65536;
+      f[i] = s / 32768;
+    }
+    const js = str(withPcm(f, p => T.x.tinyasr_session_push(T.S, p, n)));
+    if (js) handleEvents(JSON.parse(js));
+  },
+
+  finish() {
+    if (!T.S) { Android.onFinal(""); return; }
+    const js = str(T.x.tinyasr_session_finish(T.S));
+    if (js) handleEvents(JSON.parse(js));
+    T.x.tinyasr_session_free(T.S);
+    T.S = 0;
+    const final = words(T.committed.concat(T.open, T.tail));
+    reset();
+    Android.onFinal(final);
+  },
+
+  cancel() {
+    if (T.S) { T.x.tinyasr_session_free(T.S); T.S = 0; }
+    reset();
+  }
+};
+
+window.onload = () => TinyASR.boot();
+</script>
+</body>
+</html>

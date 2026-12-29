@@ -1,0 +1,24 @@
+# Gradle / Android build output
+*.iml
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local toolchain
+.toolchain/
+
+# IDE
+.idea/
+*.hprof
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
