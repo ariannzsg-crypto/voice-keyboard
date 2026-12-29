@@ -1,6 +1,7 @@
 package com.voicekeyboard
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -16,6 +17,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 
@@ -29,6 +31,7 @@ class SettingsActivity : Activity() {
     private var settings = KbSettings()
     private lateinit var previewHost: LinearLayout
     private lateinit var themeGrid: LinearLayout
+    private lateinit var customHost: LinearLayout
     private lateinit var effectList: LinearLayout
     private lateinit var radiusRow: LinearLayout
     private lateinit var heightRow: LinearLayout
@@ -96,6 +99,11 @@ class SettingsActivity : Activity() {
         column.addView(sectionTitle(getString(R.string.settings_section_theme)))
         themeGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(themeGrid)
+
+        // ---- Custom theme builder ----
+        column.addView(sectionTitle(getString(R.string.settings_section_custom)))
+        customHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(customHost)
 
         // ---- Colour effects ----
         column.addView(sectionTitle(getString(R.string.settings_section_effect)))
@@ -190,6 +198,7 @@ class SettingsActivity : Activity() {
     private fun renderAll() {
         renderPreview()
         renderThemeGrid()
+        renderCustomCard()
         renderEffects()
         fillChips(
             radiusRow,
@@ -402,8 +411,9 @@ class SettingsActivity : Activity() {
 
     private fun renderThemeGrid() {
         themeGrid.removeAllViews()
+        val list = Themes.all + Themes.custom(settings.customBg, settings.customKey, settings.customAccent)
         var row: LinearLayout? = null
-        Themes.all.forEachIndexed { i, t ->
+        list.forEachIndexed { i, t ->
             if (i % 2 == 0) {
                 row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -421,7 +431,7 @@ class SettingsActivity : Activity() {
                 }
             )
         }
-        if (Themes.all.size % 2 == 1) {
+        if (list.size % 2 == 1) {
             row?.addView(
                 View(this),
                 LinearLayout.LayoutParams(0, dp(1), 1f).apply { leftMargin = dp(5) }
@@ -466,6 +476,217 @@ class SettingsActivity : Activity() {
             }
         })
         return card
+    }
+
+    /** Builder for the custom theme: background, keys and accent colour. */
+    private fun renderCustomCard() {
+        customHost.removeAllViews()
+        val c = card()
+        c.addView(
+            colorRow(getString(R.string.custom_bg), settings.customBg) {
+                pickColor(getString(R.string.custom_bg), settings.customBg) { color ->
+                    settings = settings.copy(customBg = color, themeId = CUSTOM_THEME_ID)
+                    KbSettings.save(this, settings)
+                    renderAll()
+                }
+            }
+        )
+        c.addView(divider(top = 0))
+        c.addView(
+            colorRow(getString(R.string.custom_key), settings.customKey) {
+                pickColor(getString(R.string.custom_key), settings.customKey) { color ->
+                    settings = settings.copy(customKey = color, themeId = CUSTOM_THEME_ID)
+                    KbSettings.save(this, settings)
+                    renderAll()
+                }
+            }
+        )
+        c.addView(divider(top = 0))
+        c.addView(
+            colorRow(getString(R.string.custom_accent), settings.customAccent) {
+                pickColor(getString(R.string.custom_accent), settings.customAccent) { color ->
+                    settings = settings.copy(customAccent = color, themeId = CUSTOM_THEME_ID)
+                    KbSettings.save(this, settings)
+                    renderAll()
+                }
+            }
+        )
+        c.addView(TextView(this).apply {
+            text = getString(R.string.custom_hint)
+            textSize = 12f
+            setTextColor(HINT)
+            setPadding(dp(8), dp(4), dp(8), dp(2))
+        })
+        c.addView(
+            actionButton(
+                getString(if (settings.isCustomTheme) R.string.custom_selected else R.string.custom_use),
+                primary = true
+            ) {
+                settings = settings.copy(themeId = CUSTOM_THEME_ID)
+                KbSettings.save(this, settings)
+                renderAll()
+            },
+            LinearLayout.LayoutParams(MATCH, dp(44)).apply {
+                topMargin = dp(10)
+                leftMargin = dp(8)
+                rightMargin = dp(8)
+            }
+        )
+        customHost.addView(c)
+    }
+
+    private fun colorRow(label: String, color: Int, onClick: () -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = pillBackground(0x00000000, 0xFF202634.toInt(), 10f, false)
+            setPadding(dp(8), dp(12), dp(8), dp(12))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        row.addView(TextView(this).apply {
+            text = label
+            textSize = 14f
+            setTextColor(TEXT)
+            setTypeface(typeface, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        row.addView(TextView(this).apply {
+            text = "#%06X".format(0xFFFFFF and color)
+            textSize = 12f
+            setTextColor(HINT)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(10)
+            }
+        })
+        row.addView(View(this).apply {
+            background = roundedBg(color, 8f, blend(color, TEXT, 0.35f))
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+        })
+        return row
+    }
+
+    /** Colour chooser dialog: preview, preset swatches and red/green/blue sliders. */
+    private fun pickColor(title: String, initial: Int, onPick: (Int) -> Unit) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(4))
+        }
+        val comps = intArrayOf(Color.red(initial), Color.green(initial), Color.blue(initial))
+        var current = Color.rgb(comps[0], comps[1], comps[2])
+
+        val preview = View(this)
+        box.addView(preview, LinearLayout.LayoutParams(MATCH, dp(44)))
+        val hex = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(TEXT)
+            setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(8))
+        }
+        box.addView(hex, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val names = listOf(
+            getString(R.string.color_red), getString(R.string.color_green), getString(R.string.color_blue)
+        )
+        val labels = arrayOfNulls<TextView>(3)
+        val seeks = arrayOfNulls<SeekBar>(3)
+        fun refresh() {
+            preview.background = roundedBg(current, 10f, blend(current, TEXT, 0.25f))
+            hex.text = "#%06X".format(0xFFFFFF and current)
+            labels[0]?.text = "${names[0]} ${comps[0]}"
+            labels[1]?.text = "${names[1]} ${comps[1]}"
+            labels[2]?.text = "${names[2]} ${comps[2]}"
+        }
+        for (i in 0..2) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val lab = TextView(this).apply {
+                text = "${names[i]} ${comps[i]}"
+                textSize = 12f
+                setTextColor(HINT)
+                layoutParams = LinearLayout.LayoutParams(dp(74), ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            val seek = SeekBar(this).apply {
+                max = 255
+                progress = comps[i]
+                progressTintList = ColorStateList.valueOf(ACCENT)
+                thumbTintList = ColorStateList.valueOf(ACCENT)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar?, value: Int, fromUser: Boolean) {
+                        comps[i] = value
+                        current = Color.rgb(comps[0], comps[1], comps[2])
+                        refresh()
+                    }
+
+                    override fun onStartTrackingTouch(sb: SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: SeekBar?) {}
+                })
+            }
+            labels[i] = lab
+            seeks[i] = seek
+            row.addView(lab)
+            row.addView(seek, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            box.addView(row, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = if (i == 0) dp(2) else 0
+            })
+        }
+
+        // Preset colours: 6 per row.
+        val presets = intArrayOf(
+            0xFF14161B.toInt(), 0xFF0B0D12.toInt(), 0xFF1E1E1E.toInt(), 0xFF000000.toInt(), 0xFF2C303A.toInt(), 0xFFFFFFFF.toInt(),
+            0xFFEEF2F8.toInt(), 0xFFD9E2EF.toInt(), 0xFFFDF2F6.toInt(), 0xFFF6D6E4.toInt(), 0xFF0D1B24.toInt(), 0xFF18303D.toInt(),
+            0xFF17122B.toInt(), 0xFF2E2454.toInt(), 0xFF1E1418.toInt(), 0xFF3A282C.toInt(), 0xFF101A15.toInt(), 0xFF24392F.toInt(),
+            0xFF3D8BFD.toInt(), 0xFF22D3EE.toInt(), 0xFFE040FB.toInt(), 0xFFFF7A3D.toInt(), 0xFF34D399.toInt(), 0xFFE5488A.toInt(),
+            0xFFEF4444.toInt(), 0xFFF59E0B.toInt(), 0xFF8B5CF6.toInt(), 0xFF14B8A6.toInt(), 0xFF64748B.toInt(), 0xFF111827.toInt()
+        )
+        val gridHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var gridRow: LinearLayout? = null
+        presets.forEachIndexed { i, c ->
+            if (i % 6 == 0) {
+                gridRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                gridHost.addView(
+                    gridRow,
+                    LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+            gridRow?.addView(
+                View(this).apply {
+                    background = stateBg(c, blend(c, ACCENT, 0.45f), 9f)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        comps[0] = Color.red(c)
+                        comps[1] = Color.green(c)
+                        comps[2] = Color.blue(c)
+                        current = c
+                        seeks[0]?.progress = comps[0]
+                        seeks[1]?.progress = comps[1]
+                        seeks[2]?.progress = comps[2]
+                        refresh()
+                    }
+                },
+                LinearLayout.LayoutParams(0, dp(28), 1f).apply {
+                    leftMargin = dp(3)
+                    rightMargin = dp(3)
+                }
+            )
+        }
+        box.addView(gridHost, LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+
+        refresh()
+        val scroll = ScrollView(this).apply { addView(box) }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(scroll)
+            .setNegativeButton(R.string.custom_cancel, null)
+            .setPositiveButton(R.string.custom_ok) { _, _ -> onPick(current) }
+            .show()
     }
 
     /** Mini keyboard drawing used as the theme thumbnail. */
@@ -675,17 +896,19 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun actionButton(value: String, onClick: () -> Unit): TextView = TextView(this).apply {
-        text = value
-        gravity = Gravity.CENTER
-        textSize = 14.5f
-        setTypeface(typeface, Typeface.BOLD)
-        setTextColor(TEXT)
-        background = pillBackground(0xFF232A36.toInt(), 0xFF303A4A.toInt(), 12f, true)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener { onClick() }
-    }
+    private fun actionButton(value: String, primary: Boolean = false, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = value
+            gravity = Gravity.CENTER
+            textSize = 14.5f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(if (primary) Color.WHITE else TEXT)
+            background = if (primary) pillBackground(ACCENT, ACCENT_PRESSED, 12f, false)
+            else pillBackground(0xFF232A36.toInt(), 0xFF303A4A.toInt(), 12f, true)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
 
     private fun roundedBg(color: Int, radiusDp: Float, border: Int?): GradientDrawable =
         GradientDrawable().apply {

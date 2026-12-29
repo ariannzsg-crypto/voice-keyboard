@@ -78,7 +78,39 @@ object Themes {
     val all: List<KeyboardTheme> get() = list
     val default: KeyboardTheme get() = list[0]
     fun byId(id: String?): KeyboardTheme = list.firstOrNull { it.id == id } ?: list[0]
+
+    /** Builds a theme from three user colours; all other shades are derived automatically. */
+    fun custom(bg: Int, key: Int, accent: Int): KeyboardTheme {
+        val keyLight = luminance(key) > 0.55f
+        val bgLight = luminance(bg) > 0.55f
+        val ink = if (keyLight) 0xFF17191F.toInt() else 0xFFF3F4F6.toInt()
+        val keyAway = if (keyLight) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        val bgAway = if (bgLight) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        val special = blend(key, bg, 0.45f)
+        return KeyboardTheme(
+            id = CUSTOM_THEME_ID,
+            nameRes = R.string.theme_custom,
+            bg = bg,
+            bg2 = blend(bg, bgAway, 0.18f),
+            panel = blend(bg, bgAway, 0.07f),
+            key = key,
+            keyPressed = blend(key, keyAway, 0.16f),
+            special = special,
+            specialPressed = blend(special, keyAway, 0.16f),
+            accent = accent,
+            accentPressed = blend(accent, 0xFF000000.toInt(), 0.18f),
+            text = ink,
+            hint = blend(ink, key, 0.45f),
+            light = keyLight,
+        )
+    }
 }
+
+const val CUSTOM_THEME_ID = "custom"
+
+/** Perceived brightness of a colour, 0 (black) to 1 (white). */
+fun luminance(color: Int): Float =
+    0.299f * (Color.red(color) / 255f) + 0.587f * (Color.green(color) / 255f) + 0.114f * (Color.blue(color) / 255f)
 
 // Colour effects.
 const val EFFECT_NONE = "none"
@@ -96,8 +128,14 @@ data class KbSettings(
     val vibration: Boolean = true,
     val sound: Boolean = false,
     val numberRow: Boolean = false,
+    val customBg: Int = 0xFF14161B.toInt(),
+    val customKey: Int = 0xFF2C303A.toInt(),
+    val customAccent: Int = 0xFF3D8BFD.toInt(),
 ) {
-    val theme: KeyboardTheme get() = Themes.byId(themeId)
+    val isCustomTheme: Boolean get() = themeId == CUSTOM_THEME_ID
+
+    val theme: KeyboardTheme
+        get() = if (isCustomTheme) Themes.custom(customBg, customKey, customAccent) else Themes.byId(themeId)
 
     val radiusDp: Int
         get() = when (radiusId) {
@@ -130,6 +168,9 @@ data class KbSettings(
         private const val K_VIBRATION = "vibration"
         private const val K_SOUND = "sound"
         private const val K_NUMBER_ROW = "number_row"
+        private const val K_CUSTOM_BG = "custom_bg"
+        private const val K_CUSTOM_KEY = "custom_key"
+        private const val K_CUSTOM_ACCENT = "custom_accent"
 
         fun load(context: Context): KbSettings {
             val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -142,6 +183,9 @@ data class KbSettings(
                 vibration = p.getBoolean(K_VIBRATION, true),
                 sound = p.getBoolean(K_SOUND, false),
                 numberRow = p.getBoolean(K_NUMBER_ROW, false),
+                customBg = p.getInt(K_CUSTOM_BG, 0xFF14161B.toInt()),
+                customKey = p.getInt(K_CUSTOM_KEY, 0xFF2C303A.toInt()),
+                customAccent = p.getInt(K_CUSTOM_ACCENT, 0xFF3D8BFD.toInt()),
             )
         }
 
@@ -155,6 +199,9 @@ data class KbSettings(
                 .putBoolean(K_VIBRATION, s.vibration)
                 .putBoolean(K_SOUND, s.sound)
                 .putBoolean(K_NUMBER_ROW, s.numberRow)
+                .putInt(K_CUSTOM_BG, s.customBg)
+                .putInt(K_CUSTOM_KEY, s.customKey)
+                .putInt(K_CUSTOM_ACCENT, s.customAccent)
                 .apply()
         }
     }

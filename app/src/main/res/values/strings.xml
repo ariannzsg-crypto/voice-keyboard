@@ -68,6 +68,7 @@
     <string name="theme_sakura">شکوفه</string>
     <string name="theme_mono">مشکی</string>
     <string name="theme_light">روشن</string>
+    <string name="theme_custom">طرح من</string>
 
     <!-- Settings screen -->
     <string name="settings_title">تنظیمات کیبورد</string>
@@ -77,6 +78,18 @@
     <string name="settings_preview_space">فاصله</string>
     <string name="settings_section_theme">طرح کیبورد (تم)</string>
     <string name="settings_theme_selected">✓ انتخاب شده</string>
+    <string name="settings_section_custom">طرح دلخواه من</string>
+    <string name="custom_bg">رنگ پس‌زمینه</string>
+    <string name="custom_key">رنگ کلیدها</string>
+    <string name="custom_accent">رنگ تاکیدی</string>
+    <string name="custom_hint">با تغییر هر رنگ، طرح ساخته و انتخاب می‌شود. رنگ نوشته، کلیدهای ویژه و حالت فشرده خودکار از این سه رنگ ساخته می‌شوند.</string>
+    <string name="custom_use">استفاده از طرح من</string>
+    <string name="custom_selected">✓ طرح من انتخاب شده است</string>
+    <string name="custom_ok">ذخیره</string>
+    <string name="custom_cancel">انصراف</string>
+    <string name="color_red">قرمز</string>
+    <string name="color_green">سبز</string>
+    <string name="color_blue">آبی</string>
     <string name="settings_section_effect">افکت رنگ</string>
     <string name="settings_effect_none">بدون افکت</string>
     <string name="settings_effect_none_desc">رنگ‌های ساده و تخت</string>
