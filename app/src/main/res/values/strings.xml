@@ -25,6 +25,8 @@
     <string name="setup_subtitle">تبدیل گفتار فارسی به متن، کاملاً آفلاین</string>
     <string name="setup_version">نسخه %1$s</string>
     <string name="setup_section_steps">راه‌اندازی</string>
+    <string name="setup_progress">%1$d از ۳ مرحله انجام شد</string>
+    <string name="setup_progress_all">همه ۳ مرحله انجام شد</string>
     <string name="setup_step_enable_title">فعال کردن کیبورد</string>
     <string name="setup_step_enable_done">کیبورد در تنظیمات فعال است</string>
     <string name="setup_step_enable_todo">کیبورد را در تنظیمات گوشی فعال کنید</string>
