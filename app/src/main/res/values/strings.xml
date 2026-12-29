@@ -6,7 +6,7 @@
     <string name="subtype_label_en">English</string>
 
     <!-- Keyboard strip -->
-    <string name="hint_idle">برای گفتار «گفتن» را بزنید. دوباره «توقف» را بزنید تا متن نوشته شود.</string>
+    <string name="hint_idle">برای گفتار، «گفتن» را بزنید</string>
     <string name="engine_loading">موتور گفتار در حال آماده‌سازی است…</string>
     <string name="listening">در حال شنیدن…</string>
     <string name="transcribing">در حال تبدیل گفتار به متن…</string>
@@ -22,17 +22,23 @@
 
     <!-- Setup screen -->
     <string name="setup_title">کیبورد صوتی آفلاین</string>
-    <string name="setup_subtitle">نوشتن با صدا و با کلیدها. تبدیل گفتار فارسی به متن با موتور tinyasr روی خود گوشی و بدون اینترنت انجام می‌شود.</string>
-    <string name="setup_step1">۱. فعال کردن کیبورد در تنظیمات</string>
-    <string name="setup_step2">۲. انتخاب «کیبورد صوتی»</string>
-    <string name="setup_step3">۳. اجازه میکروفون</string>
-    <string name="setup_status_enabled_yes">وضعیت کیبورد: فعال است ✅</string>
-    <string name="setup_status_enabled_no">وضعیت کیبورد: هنوز فعال نشده است ❌</string>
-    <string name="setup_status_selected_yes">کیبورد پیش‌فرض: کیبورد صوتی ✅</string>
-    <string name="setup_status_selected_no">کیبورد پیش‌فرض: کیبورد دیگری است</string>
-    <string name="setup_status_mic_yes">اجازه میکروفون: داده شده ✅</string>
-    <string name="setup_status_mic_no">اجازه میکروفون: داده نشده ❌</string>
-    <string name="setup_usage">روش استفاده: در هر برنامه‌ای که کادر متن دارد، کیبورد را باز کنید، دکمه «گفتن» را بزنید و صحبت کنید. متن هم‌زمان بالای کیبورد نوشته می‌شود و با «توقف» در کادر متن قرار می‌گیرد. دکمه «فا/EN» چیدمان کلیدها را عوض می‌کند.</string>
+    <string name="setup_subtitle">تبدیل گفتار فارسی به متن، کاملاً آفلاین</string>
+    <string name="setup_version">نسخه %1$s</string>
+    <string name="setup_section_steps">راه‌اندازی</string>
+    <string name="setup_step_enable_title">فعال کردن کیبورد</string>
+    <string name="setup_step_enable_done">کیبورد در تنظیمات فعال است</string>
+    <string name="setup_step_enable_todo">کیبورد را در تنظیمات گوشی فعال کنید</string>
+    <string name="setup_step_enable_action">تنظیمات</string>
+    <string name="setup_step_select_title">انتخاب کیبورد</string>
+    <string name="setup_step_select_done">کیبورد صوتی، کیبورد پیش‌فرض است</string>
+    <string name="setup_step_select_todo">کیبورد صوتی را به‌عنوان پیش‌فرض انتخاب کنید</string>
+    <string name="setup_step_select_action">انتخاب</string>
+    <string name="setup_step_mic_title">اجازه میکروفون</string>
+    <string name="setup_step_mic_done">اجازه میکروفون داده شده است</string>
+    <string name="setup_step_mic_todo">برای گفتار به میکروفون نیاز است</string>
+    <string name="setup_step_mic_action">اجازه دادن</string>
+    <string name="setup_usage_title">روش استفاده</string>
+    <string name="setup_usage">در هر برنامه‌ای که کادر متن دارد، کیبورد را باز کنید، دکمه آبی «گفتن» را بزنید و صحبت کنید. متن هم‌زمان بالای کیبورد نوشته می‌شود و با «توقف» در کادر متن قرار می‌گیرد. دکمه «فا/EN» چیدمان کلیدها را عوض می‌کند و «?123» اعداد و نمادها را نشان می‌دهد.</string>
     <string name="setup_model_note">مدل گفتار: فارسی (fa) همراه با کلمات انگلیسی داخل فارسی. مدل‌ها و موتور tinyasr با مجوز Apache 2.0 هستند و داخل برنامه هستند و بارگذاری آن‌ها چند ثانیه طول می‌کشد.</string>
 
     <!-- In-app update -->

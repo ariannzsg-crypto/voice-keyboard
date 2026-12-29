@@ -18,7 +18,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -26,6 +25,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.ByteArrayInputStream
@@ -34,29 +34,34 @@ import java.util.zip.GZIPInputStream
 
 /**
  * Offline voice keyboard. The tinyasr speech engine runs as WebAssembly inside a hidden WebView that
- * is served from the app's own assets (no network). A button starts/stops 16 kHz recording and the
- * live transcript is shown above the keys; stopping it inserts the final text into the focused field.
+ * is served from the app's own assets (no network). The blue mic key starts/stops 16 kHz recording
+ * and the live transcript is shown in the strip above the keys; stopping it inserts the final text.
  */
 class VoiceImeService : InputMethodService() {
 
     private val main = Handler(Looper.getMainLooper())
 
-    private val bgColor = 0xFF101014.toInt()
-    private val keyColor = 0xFF26262E.toInt()
-    private val keyPressed = 0xFF3A3A46.toInt()
-    private val specialKey = 0xFF32323E.toInt()
-    private val panelColor = 0xFF1F1F27.toInt()
-    private val accent = 0xFF5B8DEF.toInt()
-    private val accentPressed = 0xFF4777D1.toInt()
-    private val recColor = 0xFFE5484D.toInt()
-    private val recPressed = 0xFFB93A3E.toInt()
-    private val textColor = 0xFFECECF1.toInt()
-    private val hintColor = 0xFF8A8A98.toInt()
+    // Dark palette in the style of SwiftKey's default dark theme.
+    private val bgColor = 0xFF14161B.toInt()
+    private val panelColor = 0xFF20232B.toInt()
+    private val keyColor = 0xFF2C303A.toInt()
+    private val keyPressed = 0xFF464C5A.toInt()
+    private val specialColor = 0xFF1F2229.toInt()
+    private val specialPressed = 0xFF353A46.toInt()
+    private val accent = 0xFF3D8BFD.toInt()
+    private val accentPressed = 0xFF2E70D8.toInt()
+    private val recColor = 0xFFEF4444.toInt()
+    private val recPressed = 0xFFC73737.toInt()
+    private val textColor = 0xFFF3F4F6.toInt()
+    private val hintColor = 0xFF8B90A0.toInt()
 
     private var rootView: View? = null
     private var keysContainer: LinearLayout? = null
     private var preview: TextView? = null
-    private var micKey: TextView? = null
+    private var previewDot: View? = null
+    private var micKeyView: LinearLayout? = null
+    private var micIcon: ImageView? = null
+    private var micText: TextView? = null
     private var engineView: WebView? = null
 
     private var engineReady = false
@@ -68,6 +73,7 @@ class VoiceImeService : InputMethodService() {
 
     private var letterLang = "fa"
     private var shift = false
+    private var symbols = false
 
     // ---------------------------------------------------------------- input view
 
@@ -80,21 +86,47 @@ class VoiceImeService : InputMethodService() {
             setPadding(dp(4), dp(6), dp(4), dp(6))
         }
 
+        // Transcript strip: status dot, live text, and a gear that opens the app screen.
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(panelColor, 14f)
+            setPadding(dp(12), dp(8), dp(6), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)
+            )
+        }
+        previewDot = View(this).apply {
+            background = oval(0xFF3A3F4B.toInt())
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9))
+        }
         preview = TextView(this).apply {
             setTextColor(hintColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            maxLines = 3
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(panelColor, 10f)
-            minHeight = dp(46)
+            includeFontPadding = false
             text = getString(R.string.hint_idle)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dp(10)
+                rightMargin = dp(6)
+            }
         }
-        root.addView(
-            preview,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        )
+        val gear = ImageView(this).apply {
+            setImageResource(R.drawable.ic_settings)
+            setColorFilter(hintColor)
+            scaleType = ImageView.ScaleType.CENTER
+            isClickable = true
+            isFocusable = true
+            background = stateBg(0x00000000, 0xFF2A2F3A.toInt(), 50f)
+            setOnClickListener { openSetup(requestMic = false) }
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+        }
+        card.addView(previewDot)
+        card.addView(preview)
+        card.addView(gear)
+        root.addView(card)
 
         keysContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -102,7 +134,7 @@ class VoiceImeService : InputMethodService() {
         root.addView(
             keysContainer,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(6)
+                topMargin = dp(8)
             }
         )
         buildKeys()
@@ -149,7 +181,7 @@ class VoiceImeService : InputMethodService() {
 
     // ---------------------------------------------------------------- keys
 
-    private enum class Kind { CHAR, SPACE, BACKSPACE, ENTER, SHIFT, LANG, MIC }
+    private enum class Kind { CHAR, SPACE, BACKSPACE, ENTER, SHIFT, LANG, MIC, SYMBOLS }
 
     private data class KeySpec(val label: String, val weight: Float, val kind: Kind)
 
@@ -158,40 +190,55 @@ class VoiceImeService : InputMethodService() {
     private fun buildKeys() {
         val container = keysContainer ?: return
         container.removeAllViews()
-        micKey = null
+        micKeyView = null
+        micIcon = null
+        micText = null
 
-        if (letterLang == "fa") {
-            addRow(container, "ض ص ث ق ف غ ع ه خ ح ج چ".split(" ").map { char(it) })
-            addRow(container, "ش س ی ب ل ا ت ن م ک گ".split(" ").map { char(it) })
-            addRow(
-                container,
-                "ظ ط ژ ز ر ذ د پ و".split(" ").map { char(it) } +
-                    KeySpec("⌫", 1.5f, Kind.BACKSPACE)
-            )
-        } else {
-            addRow(container, "qwertyuiop".map { char(letter(it)) })
-            addRow(container, "asdfghjkl".map { char(letter(it)) })
-            addRow(
-                container,
-                listOf(KeySpec("⇧", 1.4f, Kind.SHIFT)) +
-                    "zxcvbnm".map { char(letter(it)) } +
-                    KeySpec("⌫", 1.4f, Kind.BACKSPACE)
-            )
+        when {
+            symbols -> {
+                addRow(container, "۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰".split(" ").map { char(it) })
+                addRow(container, "+ - × ÷ = % @ # $ &".split(" ").map { char(it) })
+                addRow(
+                    container,
+                    ". ، ؟ ! : ؛ ( ) « »".split(" ").map { char(it) } +
+                        KeySpec("", 1.5f, Kind.BACKSPACE)
+                )
+            }
+            letterLang == "fa" -> {
+                addRow(container, "ض ص ث ق ف غ ع ه خ ح ج چ".split(" ").map { char(it) })
+                addRow(container, "ش س ی ب ل ا ت ن م ک گ".split(" ").map { char(it) })
+                addRow(
+                    container,
+                    "ظ ط ژ ز ر ذ د پ و".split(" ").map { char(it) } +
+                        KeySpec("", 1.5f, Kind.BACKSPACE)
+                )
+            }
+            else -> {
+                addRow(container, "qwertyuiop".map { char(letter(it)) })
+                addRow(container, "asdfghjkl".map { char(letter(it)) })
+                addRow(
+                    container,
+                    listOf(KeySpec("", 1.5f, Kind.SHIFT)) +
+                        "zxcvbnm".map { char(letter(it)) } +
+                        KeySpec("", 1.5f, Kind.BACKSPACE)
+                )
+            }
         }
 
         addRow(
             container,
             listOf(
+                KeySpec(if (symbols) "ABC" else "?123", 1.2f, Kind.SYMBOLS),
                 KeySpec(
                     getString(if (letterLang == "fa") R.string.key_lang_fa else R.string.key_lang_en),
-                    1.2f, Kind.LANG
+                    1.0f, Kind.LANG
                 ),
-                KeySpec("", 1.8f, Kind.MIC),
                 KeySpec(
                     getString(if (letterLang == "fa") R.string.key_space_fa else R.string.key_space_en),
-                    3.6f, Kind.SPACE
+                    3.4f, Kind.SPACE
                 ),
-                KeySpec("↵", 1.4f, Kind.ENTER)
+                KeySpec("", 1.5f, Kind.MIC),
+                KeySpec("", 1.2f, Kind.ENTER)
             )
         )
         paintMicKey()
@@ -203,51 +250,115 @@ class VoiceImeService : InputMethodService() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(50)
-            ).apply { bottomMargin = dp(4) }
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(KEY_HEIGHT)
+            ).apply { bottomMargin = dp(7) }
         }
         for (spec in specs) {
-            val v = TextView(this).apply {
-                text = spec.label
-                gravity = Gravity.CENTER
-                setTextColor(textColor)
-                setTextSize(
-                    TypedValue.COMPLEX_UNIT_SP,
-                    if (spec.kind == Kind.CHAR) 20f else 15f
-                )
-                isClickable = true
-                isFocusable = true
-                background = keyBackground(spec.kind)
-                setOnClickListener { onKey(spec) }
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, spec.weight).apply {
-                    leftMargin = dp(2)
-                    rightMargin = dp(2)
-                }
+            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, spec.weight).apply {
+                leftMargin = dp(3)
+                rightMargin = dp(3)
             }
-            if (spec.kind == Kind.MIC) micKey = v
-            row.addView(v)
+            val view: View = when (spec.kind) {
+                Kind.CHAR -> keyLabel(spec.label, 21f, textColor).apply {
+                    background = keyBackground(spec.kind)
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.SPACE -> keyLabel(spec.label, 13f, hintColor).apply {
+                    background = keyBackground(spec.kind)
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.LANG, Kind.SYMBOLS -> keyLabel(spec.label, 13f, textColor).apply {
+                    background = keyBackground(spec.kind)
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.BACKSPACE -> keyIcon(R.drawable.ic_backspace, textColor, spec.kind).apply {
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.ENTER -> keyIcon(R.drawable.ic_enter, textColor, spec.kind).apply {
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.SHIFT -> keyIcon(R.drawable.ic_shift, if (shift) accent else textColor, spec.kind).apply {
+                    setOnClickListener { onKey(spec) }
+                }
+                Kind.MIC -> micKey(spec)
+            }
+            row.addView(view, lp)
         }
         parent.addView(row)
+    }
+
+    private fun keyLabel(label: String, sizeSp: Float, color: Int): TextView = TextView(this).apply {
+        text = label
+        gravity = Gravity.CENTER
+        setTextColor(color)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        includeFontPadding = false
+        isClickable = true
+        isFocusable = true
+    }
+
+    private fun keyIcon(iconRes: Int, tint: Int, kind: Kind): ImageView = ImageView(this).apply {
+        setImageResource(iconRes)
+        setColorFilter(tint)
+        scaleType = ImageView.ScaleType.CENTER
+        isClickable = true
+        isFocusable = true
+        background = keyBackground(kind)
+    }
+
+    private fun micKey(spec: KeySpec): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onKey(spec) }
+            background = keyBackground(Kind.MIC)
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_mic)
+            setColorFilter(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+        }
+        val label = TextView(this).apply {
+            text = getString(R.string.key_dictate)
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            includeFontPadding = false
+            gravity = Gravity.CENTER
+        }
+        box.addView(icon)
+        box.addView(
+            label,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(2)
+            }
+        )
+        micKeyView = box
+        micIcon = icon
+        micText = label
+        return box
     }
 
     private fun keyBackground(kind: Kind): Drawable {
         val normal = when (kind) {
             Kind.MIC -> if (recordActive) recColor else accent
-            Kind.ENTER, Kind.LANG, Kind.BACKSPACE, Kind.SHIFT -> specialKey
+            Kind.ENTER, Kind.BACKSPACE, Kind.SHIFT, Kind.SYMBOLS, Kind.LANG -> specialColor
             else -> keyColor
         }
         val pressed = when (kind) {
             Kind.MIC -> if (recordActive) recPressed else accentPressed
+            Kind.ENTER, Kind.BACKSPACE, Kind.SHIFT, Kind.SYMBOLS, Kind.LANG -> specialPressed
             else -> keyPressed
         }
-        return stateBg(normal, pressed, 8f)
+        return stateBg(normal, pressed, 11f)
     }
 
     private fun paintMicKey() {
-        val v = micKey ?: return
-        v.text = getString(if (recordActive) R.string.key_stop else R.string.key_dictate)
-        v.setTextColor(if (recordActive || engineReady || engineError == null) Color.WHITE else textColor)
-        v.background = keyBackground(Kind.MIC)
+        val box = micKeyView ?: return
+        micIcon?.setImageResource(if (recordActive) R.drawable.ic_stop else R.drawable.ic_mic)
+        micText?.text = getString(if (recordActive) R.string.key_stop else R.string.key_dictate)
+        box.background = keyBackground(Kind.MIC)
     }
 
     private fun onKey(spec: KeySpec) {
@@ -269,6 +380,11 @@ class VoiceImeService : InputMethodService() {
             Kind.LANG -> {
                 letterLang = if (letterLang == "fa") "en" else "fa"
                 shift = false
+                symbols = false
+                buildKeys()
+            }
+            Kind.SYMBOLS -> {
+                symbols = !symbols
                 buildKeys()
             }
             Kind.MIC -> toggleRecording()
@@ -297,7 +413,11 @@ class VoiceImeService : InputMethodService() {
     // ---------------------------------------------------------------- recording + engine
 
     private fun toggleRecording() {
-        if (recordActive || sessionActive) stopRecording(commit = true) else startRecording()
+        if (recordActive) {
+            stopRecording(commit = true)
+        } else if (!sessionActive) {
+            startRecording()
+        }
     }
 
     private fun startRecording() {
@@ -424,6 +544,12 @@ class VoiceImeService : InputMethodService() {
             it.text = text
             it.setTextColor(color)
         }
+        val dotColor = when (color) {
+            recColor -> recColor
+            textColor, accent -> accent
+            else -> 0xFF3A3F4B.toInt()
+        }
+        previewDot?.background = oval(dotColor)
     }
 
     private fun openSetup(requestMic: Boolean) {
@@ -465,6 +591,16 @@ class VoiceImeService : InputMethodService() {
         return web
     }
 
+    /**
+     * Opens an asset by its plain name, or its .gz version if the build step kept the file compressed.
+     * (AGP stores many .gz assets already decompressed in the APK, so both names are tried.)
+     */
+    private fun openAsset(name: String): InputStream = try {
+        assets.open(name)
+    } catch (e: Exception) {
+        GZIPInputStream(assets.open("$name.gz"))
+    }
+
     /** Serves the engine page, the WASM binary, the VAD and the speech model from the APK assets. */
     private fun serve(request: WebResourceRequest): WebResourceResponse? {
         val path = request.url?.path ?: return null
@@ -478,12 +614,12 @@ class VoiceImeService : InputMethodService() {
                 "/vad.onnx" ->
                     response(
                         "application/octet-stream", null, headers,
-                        GZIPInputStream(assets.open("tinyasr/silero_vad.onnx.gz"))
+                        openAsset("tinyasr/silero_vad.onnx")
                     )
                 "/model.tzf" ->
                     response(
                         "application/octet-stream", null, headers,
-                        GZIPInputStream(assets.open("tinyasr/fa.tzf.gz"))
+                        openAsset("tinyasr/fa.tzf")
                     )
                 else ->
                     response("text/plain", "utf-8", headers, ByteArrayInputStream(ByteArray(0)), 404, "Not Found")
@@ -528,15 +664,20 @@ class VoiceImeService : InputMethodService() {
         cornerRadius = dp(radiusDp.toInt()).toFloat()
     }
 
+    private fun oval(color: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+    }
+
     private fun stateBg(normal: Int, pressed: Int, radiusDp: Float): StateListDrawable =
         StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), rounded(pressed, radiusDp))
-            addState(StateSetWildcard, rounded(normal, radiusDp))
+            addState(intArrayOf(), rounded(normal, radiusDp))
         }
 
     companion object {
         private const val ENGINE_URL = "https://voicekeyboard.local/engine.html"
-        private val StateSetWildcard = intArrayOf()
         private const val JS_BRIDGE_NAME = "Android"
+        private const val KEY_HEIGHT = 50
     }
 }
